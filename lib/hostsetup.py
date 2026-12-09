@@ -204,8 +204,15 @@ def main(operation, command_path, argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description='Root-only ' + operation + ' preparation; DSS must already be stopped. No automatic restart.')
     parser.parse_args(argv)
-    if os.geteuid() != 0 or not sys.platform.startswith('linux'):
-        print('ERROR: Run this OS helper as root on Linux.', file=sys.stderr)
+    if not sys.platform.startswith('linux'):
+        print('ERROR: This OS helper requires Linux.', file=sys.stderr)
+        return 1
+    if os.geteuid() != 0:
+        print('ERROR: Root privileges are required. No configuration changes made.', file=sys.stderr)
+        print('Run from an existing root session, or use su - and then run:', file=sys.stderr)
+        print('  python3 ' + str(Path(command_path).resolve()), file=sys.stderr)
+        print('Alternatively, use sudo if your account is authorized. This helper does not configure sudo or collect passwords.', file=sys.stderr)
+        print('Return to the DSS service account for dss_configure.py API commands.', file=sys.stderr)
         return 1
     log = None
     lock = None

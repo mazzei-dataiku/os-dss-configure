@@ -148,6 +148,25 @@ python3 dss_configure.py --configure-mus
 python3 dss_configure.py --configure-cgroups
 ```
 
+If the DSS account cannot use sudo, use an existing root session or switch with `su -` (requires the root password and permission to switch). First run `git pull` and `python3 setup_config.py` as the toolkit/DSS account, then run the OS steps as root:
+
+```bash
+su -
+# In the root shell; substitute your actual toolkit path and service name.
+cd /data/dataiku/os-dss-configure
+systemctl stop dataiku
+python3 os/setup_mus.py
+python3 os/setup_cgroups.py
+systemctl start dataiku
+exit
+
+# Back in the DSS account's shell and toolkit directory:
+python3 dss_configure.py --configure-mus
+python3 dss_configure.py --configure-cgroups
+```
+
+A direct root login can run the same OS commands without `su` or `sudo`. The toolkit does not require passwordless sudo, prompt for privilege-elevation passwords, or alter sudoers. A sudo failure happens before Python starts, so the helper cannot intercept it. If neither sudo nor a root session is available, a system administrator must perform the OS steps. Stop the workflow on any helper error and inspect its log before starting DSS or applying API settings.
+
 Substitute your configured service name in the manual systemctl commands. Both helpers require an installed DSS node, the correct instance-specific boot file, an inactive service, and a stopped DSS process status. They reject mismatched data directories/accounts. Helpers never install DSS, start user workloads, or start/restart services. Existing API/connection commands remain unchanged. Help does not create logs.
 
 ### What MUS setup changes

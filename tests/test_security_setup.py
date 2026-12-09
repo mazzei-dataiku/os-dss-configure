@@ -1,5 +1,7 @@
 """Host-file simulations and fake SDK tests; never execute privileged commands."""
 from copy import deepcopy
+import io
+from contextlib import redirect_stderr
 import json
 import os
 from pathlib import Path
@@ -11,12 +13,31 @@ from unittest.mock import MagicMock, patch
 
 from lib.config import Config, ConfigureError, load_config
 from lib.hostfiles import patch_ini, read_ini, regular_file, shell_values, write_atomic
-from lib.hostsetup import Host, setup_mus, setup_cgroups
+from lib.hostsetup import Host, setup_mus, setup_cgroups, main as host_main
 from lib.security_config import mus_settings, cgroup_settings
 from lib.settings import update_section
 from tasks.cgroups import configure_cgroups, merge_settings
 from tasks.mus import configure_mus
 import dss_configure
+
+
+class PrivilegeTests(unittest.TestCase):
+    def test_nonroot_prints_root_session_alternative_without_loading_config(self):
+        for operation in ('MUS', 'cgroups'):
+            with self.subTest(operation=operation), patch('lib.hostsetup.sys.platform', 'linux'), patch('lib.hostsetup.os.geteuid', return_value=1000), patch('lib.hostsetup.load_config') as load, redirect_stderr(io.StringIO()) as output:
+                self.assertEqual(host_main(operation, '/tmp/toolkit/os/setup_mus.py', []), 1)
+                load.assert_not_called()
+                self.assertIn('su -', output.getvalue())
+                self.assertIn('python3 /', output.getvalue())
+                self.assertIn('No configuration changes made', output.getvalue())
+
+    def test_direct_root_enters_setup_without_using_sudo(self):
+        with patch('lib.hostsetup.sys.platform', 'linux'), patch('lib.hostsetup.os.geteuid', return_value=0), patch('lib.hostsetup.load_config', side_effect=ConfigureError('test boundary')) as load, patch('lib.hostsetup.subprocess.run') as command, redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(host_main('MUS', '/tmp/toolkit/os/setup_mus.py', []), 1)
+            load.assert_called_once()
+            command.assert_not_called()
+            self.assertIn('test boundary', output.getvalue())
+            self.assertNotIn('Root privileges are required', output.getvalue())
 
 
 class FileTests(unittest.TestCase):
