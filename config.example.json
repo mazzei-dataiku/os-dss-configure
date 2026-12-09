@@ -18,7 +18,8 @@
     "auto_created_users_min_uid": 10000,
     "additional_allowed_file_dirs": [
       "/sys/fs/cgroup/DSS"
-    ]
+    ],
+    "user_mapping": "preserve"
   },
   "cgroups": {
     "root": "/sys/fs/cgroup",

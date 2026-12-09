@@ -6,6 +6,7 @@ from lib.config import ConfigureError
 
 MUS_DEFAULTS = {
     'allowed_user_groups': ['dss_users'], 'auto_create_users': True,
+    'user_mapping': 'preserve',
     'auto_created_users_prefix': 'dssuser_', 'auto_created_users_group': 'dss_users',
     'auto_created_users_home_base': '/data/home', 'auto_created_users_link_home_dir': '/home',
     'auto_created_users_min_uid': 10000,
@@ -31,6 +32,8 @@ def mus_settings(config):
     if not isinstance(config.mus, dict) or set(config.mus) - set(MUS_DEFAULTS):
         raise ConfigureError('mus has unrecognized settings or is not an object.')
     values = {**deepcopy(MUS_DEFAULTS), **config.mus}
+    if values['user_mapping'] not in ('preserve', 'prefix'):
+        raise ConfigureError('mus.user_mapping must be preserve or prefix.')
     groups = values['allowed_user_groups']
     if not isinstance(groups, list) or not groups or any(not unix_name(g) for g in groups):
         raise ConfigureError('mus.allowed_user_groups must contain UNIX group names.')

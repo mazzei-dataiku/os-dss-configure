@@ -161,7 +161,7 @@ def setup_mus(config, host, log):
                              if not base_parser.has_option(section, key)} for section in generated_parser.sections()}
         base = patch_ini(base, missing)
         user_values = {key: ('yes' if value else 'no') if isinstance(value, bool) else str(value)
-                       for key, value in values.items() if key not in ('additional_allowed_file_dirs', 'allowed_user_groups')}
+                       for key, value in values.items() if key not in ('additional_allowed_file_dirs', 'allowed_user_groups', 'user_mapping')}
         user_values['allowed_user_groups'] = ';'.join(values['allowed_user_groups'])
         updated = patch_ini(base, {'users': user_values,
                                   'dirs': {'dss_datadir': str(config.data_dir),

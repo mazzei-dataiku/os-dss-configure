@@ -65,6 +65,8 @@ def walk(example, current, ask, say, prefix=''):
             continue
         default = suggestion if value is MISSING else value
         origin = 'NEW; example' if value is MISSING else 'current'
+        if name == 'mus.user_mapping':
+            say('preserve keeps existing user rules; prefix puts (.*) -> auto_created_users_prefix + $1 first for all projects, shadowing later user rules.')
         if name == 'service_manager':
             say('Use systemd for standalone DSS, or fleet_manager to leave lifecycle management to FM (no systemctl checks).')
         if name == 'cgroups.memory_limit':

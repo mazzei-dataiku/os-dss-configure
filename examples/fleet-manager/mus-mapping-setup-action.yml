@@ -1,0 +1,15 @@
+# Optional Fleet Manager built-in "Run Ansible tasks" setup action.
+# Stage: After DSS is started (API must be ready).
+# Complete root MUS preparation separately before DSS starts.
+# Edit checkout path/account; config.json must set mus.user_mapping to prefix.
+# Register in the relevant FM template; this file is not installed automatically.
+- name: Apply configured DSS MUS mapping after managed startup
+  become: true
+  become_user: dataiku
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - /data/dataiku/os-dss-configure/dss_configure.py
+      - --configure-mus
+  register: dss_configure_mus_result
+  changed_when: (dss_configure_mus_result.stdout | from_json).status == 'configured'

@@ -24,7 +24,7 @@ def build_parser():
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
                          help="Create a connection from definitions/connections/DEFINITION.json; never overwrite.")
-    actions.add_argument("--configure-mus", action="store_true", help="Enable MUS via the API after root setup; preserve existing identity rules.")
+    actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
     passwords.add_argument("--pass", dest="prompt_password", action="store_true",

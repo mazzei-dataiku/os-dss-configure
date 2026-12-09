@@ -113,6 +113,7 @@ Keep your current paths, endpoint, and port. Add the following sections from `co
   "mus": {
     "allowed_user_groups": ["dss_users"],
     "auto_create_users": true,
+    "user_mapping": "preserve",
     "auto_created_users_prefix": "dssuser_",
     "auto_created_users_group": "dss_users",
     "auto_created_users_home_base": "/data/home",
@@ -230,7 +231,29 @@ Before installation it backs up an existing `/etc/dataiku-security/<installid>/s
 
 The helper adds `dku.uif.autocreate.normalizeAndShorten=24` to `${data_dir}/config/dip.properties` only if absent and automatic account creation is enabled. Existing values are retained. It does not change unrelated install.ini or sudoers policies itself; the native impersonation installer manages its own security module/sudo integration. Verify its prerequisites and effective sudo permissions before running isolated workloads. The auto-create settings follow the supplied MUS reference and require validation with the installed DSS build and customer identity setup.
 
-`--configure-mus` enables DSS impersonation while preserving existing user/group mapping rules and other impersonation settings. Complete the root OS helper first. The API task does not stat/read `/etc/dataiku-security`, which can legitimately be inaccessible to the DSS Linux account; filesystem validation belongs to the root helper. Do not relax security-directory permissions to run the API task. Its successful read-back confirms DSS settings, not that OS impersonation works; validate isolated workloads separately. Only an empty user-rule list receives the default `dssuser_$1` regex mapping (or identity mapping when auto-creation is disabled); only an empty group-rule list receives identity mapping. **Existing mappings may intentionally use a shared worker or another directory account: they are not silently converted to the new prefix.** Review the reported mapping status and configure the intended mapping in DSS before testing isolated users. This is separate from configuring SSO or DSS user provisioning.
+`--configure-mus` enables DSS impersonation while preserving unrelated settings and existing group mapping rules. Complete the root OS helper first. The API task does not stat/read `/etc/dataiku-security`, which can legitimately be inaccessible to the DSS Linux account; filesystem validation belongs to the root helper. Do not relax security-directory permissions to run the API task. Its successful read-back confirms DSS settings, not that OS impersonation works; validate isolated workloads separately.
+
+#### All-projects user prefix mapping
+
+To configure the UI's **Pattern matching / All projects / `(.*)` / `dssuser_$1`** rule, add the following within your existing `mus` object (keep its other fields):
+
+```json
+"user_mapping": "prefix",
+"auto_created_users_prefix": "dssuser_"
+```
+
+Or run `python3 setup_config.py` and choose `prefix` for `mus.user_mapping`. Then run as the DSS account, while DSS is running:
+
+```bash
+python3 dss_configure.py --configure-mus
+```
+
+This uses the general-settings API to put the global pattern rule at rank 1; the Hadoop replacement is blank so it follows the UNIX mapping. An equivalent existing rule is moved to the first position with its extra fields retained. Other user rules remain in their original relative order **behind the catch-all and may be shadowed**, including existing project-specific rules. Existing group rules and unrelated impersonation settings remain. Settings are backed up before saving; repeats return `unchanged`. This command configures the mapping; it does not itself provision Linux accounts or migrate existing users/homes.
+
+`mus.user_mapping` defaults to `preserve`: existing nonempty user rules stay in place; an empty user-rule list gets the prefix rule only if automatic account creation is enabled, otherwise identity mapping. An empty group-rule list gets identity mapping in either mode. The prefix option is explicit because applying one rule to every incoming user changes how existing workloads select UNIX identities.
+
+The Cloud Stacks UI warning also applies to API changes: managed startup/reconfiguration can overwrite the mapping. The toolkit reports this for FM environments. Keep `mus.user_mapping` in your local config and reapply the API command through the managed startup process if required. An optional built-in FM command adapter is in `examples/fleet-manager/mus-mapping-setup-action.yml`, for the **After DSS is started** stage. Edit its toolkit path/DSS account and register it in the appropriate template. This file is not registered automatically, and it does not replace the earlier root MUS preparation. Verify the mapping after an FM-managed restart/reprovisioning. See [Dataiku identity mapping](https://doc.dataiku.com/dss/latest/user-isolation/initial-setup.html) and [FM setup stages](https://doc.dataiku.com/dss/latest/installation/cloudstacks-aws/templates-actions.html).
+
 
 ### What cgroups setup changes
 
@@ -278,6 +301,7 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `lib/hostsetup.py`, `lib/hostfiles.py`: privileged preparation and preserving file updates.
 - `lib/cgroup_host.py`: direct cgroups-v2 preparation/delegation for Fleet Manager.
 - `examples/fleet-manager/cgroups-setup-action.yml`: optional FM pre-start command adapter.
+- `examples/fleet-manager/mus-mapping-setup-action.yml`: optional FM after-start API mapping adapter.
 - `lib/security_config.py`, `lib/settings.py`: validation and isolated settings updates/backups.
 - `os/setup_mus.py`, `os/setup_cgroups.py`: explicit root entry points.
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.

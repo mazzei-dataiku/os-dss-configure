@@ -106,6 +106,11 @@ class FileTests(unittest.TestCase):
         with self.assertRaises(ConfigureError):
             cgroup_settings(Config(Path('/data/dss'), cgroups={'name': '../other'}))
 
+    def test_user_mapping_requires_an_explicit_supported_mode(self):
+        self.assertEqual(mus_settings(Config(Path('/data/dss'), mus={}))['user_mapping'], 'preserve')
+        with self.assertRaises(ConfigureError):
+            mus_settings(Config(Path('/data/dss'), mus={'user_mapping': 'replace_all'}))
+
     def test_service_manager_validation_and_backward_compatibility(self):
         self.assertEqual(config_from_dict({'data_dir': '/data/dss'}).service_manager, 'systemd')
         self.assertEqual(config_from_dict({'data_dir': '/data/dss', 'service_manager': 'fleet_manager'}).service_manager, 'fleet_manager')
@@ -177,6 +182,7 @@ class HostTests(unittest.TestCase):
         parser = read_ini(self.security.read_text())
         self.assertEqual(parser['users']['allowed_user_groups'], 'legacy;dss_users')
         self.assertEqual(parser['users']['custom'], 'unchanged')
+        self.assertNotIn('user_mapping', parser['users'])
         self.assertEqual(parser['users']['new_installer_option'], 'keep')
         self.assertEqual(parser['other']['policy'], 'preserve')
         self.assertEqual(parser['dirs']['additional_allowed_file_dirs'], '/existing;/sys/fs/cgroup/DSS')
@@ -456,6 +462,37 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(result['status'], 'configured')
         self.assertTrue(client.raw['impersonation']['enabled'])
         self.assertIn('does not inspect root-only', result['os_setup_validation'])
+
+    def test_explicit_prefix_mapping_is_first_and_preserves_existing_rules(self):
+        config = replace(self.config, mus={'user_mapping': 'prefix'})
+        old = [{'type': 'IDENTITY'}, {'scope': 'PROJECT', 'type': 'custom', 'projectKey': 'DEMO'}]
+        groups = [{'type': 'custom-group'}]
+        client = FakeClient({'impersonation': {'enabled': True, 'userRules': deepcopy(old), 'groupRules': groups, 'custom': 'keep'}})
+        result = configure_mus(client, config)
+        rules = client.raw['impersonation']['userRules']
+        self.assertEqual(rules[0], {'scope': 'GLOBAL', 'type': 'REGEXP_RULE', 'ruleFrom': '(.*)', 'targetUnix': 'dssuser_$1', 'targetHadoop': ''})
+        self.assertEqual(rules[1:], old)
+        self.assertEqual(client.raw['impersonation']['groupRules'], groups)
+        self.assertEqual(client.raw['impersonation']['custom'], 'keep')
+        self.assertIn('shadowed', result['identity_mapping'])
+        self.assertEqual(configure_mus(client, config)['status'], 'unchanged')
+        self.assertEqual(client.saved, 1)
+
+    def test_equivalent_prefix_rule_moves_to_first_with_extra_fields_intact(self):
+        config = replace(self.config, mus={'user_mapping': 'prefix', 'auto_created_users_prefix': 'custom_'})
+        existing = {'scope': 'GLOBAL', 'type': 'REGEXP_RULE', 'ruleFrom': '(.*)', 'targetUnix': 'custom_$1', 'extra': 'retain'}
+        client = FakeClient({'impersonation': {'userRules': [{'type': 'IDENTITY'}, existing]}})
+        configure_mus(client, config)
+        self.assertEqual(client.raw['impersonation']['userRules'], [existing, {'type': 'IDENTITY'}])
+        self.assertEqual(configure_mus(client, config)['status'], 'unchanged')
+
+    def test_global_unix_mapping_leaves_existing_hadoop_rule_behind_it(self):
+        config = replace(self.config, mus={'user_mapping': 'prefix'})
+        existing = {'scope': 'GLOBAL', 'type': 'REGEXP_RULE', 'ruleFrom': '(.*)', 'targetUnix': 'dssuser_$1', 'targetHadoop': 'other_$1'}
+        client = FakeClient({'impersonation': {'userRules': [deepcopy(existing)]}})
+        configure_mus(client, config)
+        self.assertEqual(client.raw['impersonation']['userRules'][0]['targetHadoop'], '')
+        self.assertEqual(client.raw['impersonation']['userRules'][1], existing)
 
     def test_mus_initializes_mapping_only_when_absent(self):
         client = FakeClient({'impersonation': {'userRules': [], 'groupRules': []}})
