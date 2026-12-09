@@ -1,0 +1,62 @@
+"""Prompt for a connection password and persist only DSS-encrypted output."""
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import warnings
+
+from lib.config import ConfigureError
+
+
+def prompt_encrypt_save(config, path, body):
+    path = Path(path)
+    try:
+        before = path.read_bytes()
+        original = json.loads(before)
+        if original.get('name') != body['name'] or original.get('params') != body['params']:
+            raise ConfigureError('Connection JSON changed during this run; no password saved.')
+    except (OSError, ValueError):
+        raise ConfigureError('Cannot read the selected connection JSON; no password saved.') from None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', getpass.GetPassWarning)
+            password = getpass.getpass('Connection password: ')
+    except (EOFError, getpass.GetPassWarning):
+        raise ConfigureError('--pass requires a terminal capable of hidden password entry.') from None
+    if not password:
+        raise ConfigureError('No password entered; JSON and connections were left unchanged.')
+    try:
+        result = subprocess.run([str(config.data_dir / 'bin/dku'), 'encrypt-password', password],
+                                capture_output=True, text=True, timeout=config.command_timeout,
+                                cwd=str(config.data_dir), env=dict(os.environ, DKUPYTHONBIN=str(config.interpreter)))
+    except (OSError, subprocess.SubprocessError):
+        raise ConfigureError('DSS password encryption did not complete; no JSON saved or connection created.') from None
+    finally:
+        password = None
+    if result.returncode:
+        raise ConfigureError('DSS password encryption failed; credential-related output suppressed. No JSON saved or connection created.')
+    values = [line.strip() for line in result.stdout.splitlines() if re.fullmatch(r'e:AES:[^\s]+', line.strip())]
+    if len(values) != 1:
+        raise ConfigureError('DSS did not return one encrypted password; output suppressed. No JSON saved or connection created.')
+    encrypted = values[0]
+    original['params']['password'] = encrypted
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, prefix='.password-', delete=False) as stream:
+            temporary = Path(stream.name)
+            os.chmod(temporary, 0o600)
+            stream.write(json.dumps(original, indent=2) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        if path.read_bytes() != before:
+            raise ConfigureError('Connection JSON changed during password entry; no password saved.')
+        os.replace(str(temporary), str(path))
+        body['params']['password'] = encrypted
+    except OSError:
+        raise ConfigureError('Cannot save encrypted password into the selected JSON; no connection created.') from None
+    finally:
+        if temporary is not None and temporary.exists():
+            temporary.unlink()

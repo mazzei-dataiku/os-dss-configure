@@ -36,16 +36,27 @@ python3 dss_configure.py --add-connection dss-configure-demo-snowflake
 
 This loads `definitions/connections/dss-configure-demo-snowflake.json`. The filename selects the definition; its `name` field is the actual connection name in DSS. A `.json` suffix is optional. The sample converts the Ansible Snowflake body in the read-only `DSS Configuration/ansible-scripts/connections/example.yml` reference, with a new demo name.
 
-The demo retains the original Snowflake host, database, warehouse, role, schema, and user as example settings; adjust them to your account. Set the password without placing it in the command line or Git:
+The demo retains the original Snowflake host, database, warehouse, role, schema, and user as example settings; adjust them to your account. Its password starts empty.
+
+### Optional password prompt
 
 ```bash
-read -rsp 'Snowflake password: ' DSS_DEMO_SNOWFLAKE_PASSWORD; echo
-export DSS_DEMO_SNOWFLAKE_PASSWORD
-python3 dss_configure.py --add-connection dss-configure-demo-snowflake
-unset DSS_DEMO_SNOWFLAKE_PASSWORD
+python3 dss_configure.py --add-connection dss-configure-demo-snowflake --pass
 ```
 
-Exact `${env:VARIABLE}` strings are resolved from the environment. Native DSS expressions such as `${projectKey}_` are preserved. Missing environment values fail before an API key is created. The tool does not retrieve the Ansible example's AWS secret automatically.
+After checking API access and confirming that the connection does not exist, `--pass` asks for a hidden password, invokes `${data_dir}/bin/dku encrypt-password`, atomically saves the returned encrypted value into `params.password` in the selected JSON file with `0600` permissions, and creates the connection. Neither plaintext nor ciphertext is printed or logged. Encryption output and command arguments are captured without logging; like the native `dku` command, the plaintext is briefly passed as a process argument to that local utility.
+
+Without `--pass`, JSON parameter values are passed as supplied. Empty or absent passwords remain empty or absent; plaintext and already encrypted passwords are accepted without prompting, encrypting, or rewriting the file. The tool no longer expands environment-variable references. An empty-password demo creates configuration only; supply usable credentials later in DSS if needed.
+
+For private instance-specific files that will not conflict with future pulls, copy the demo under the ignored local directory before prompting:
+
+```bash
+mkdir -p definitions/connections/local
+cp definitions/connections/dss-configure-demo-snowflake.json definitions/connections/local/demo-snowflake.json
+python3 dss_configure.py --add-connection local/demo-snowflake --pass
+```
+
+`--pass` writes to whichever definition you select, including a tracked demo if selected directly. Keep actual credentials out of commits. An existing connection is rejected before prompting or changing the file. Encryption or save failure prevents creation; if API creation later fails, the encrypted JSON remains available for inspection and reuse. Only `params.password` is handled by this initial prompt option.
 
 The task lists current connections to verify API access and check the name, calls `client.create_connection(...)` once if absent, and reads back its type. An existing name is an error: no modification or deletion is performed. Permission/network errors are not interpreted as a missing connection. Creation is not automatically retried, and uncertain creation/read-back errors require inspecting DSS first. Successful creation does not test connectivity to Snowflake.
 
@@ -53,7 +64,7 @@ The task lists current connections to verify API access and check the name, call
 
 Copy a single entry from an exported connection definition or `connections.json` into a separate JSON file. Supply `name`, `type`, and `params`; optional create fields are `usableBy`, `allowedGroups`, and `description`. Do not pass the entire name-to-definition mapping. `creationTag` is ignored as generated metadata. Other top-level settings are rejected rather than silently discarded: the public SDK creation method does not accept them, and this initial task intentionally performs no follow-up modifications. Preserve security restrictions; do not strip unsupported restrictions merely to make an export load.
 
-Encrypted/redacted source credentials must be replaced for the destination instance. Prefer environment references. Put private instance-specific definitions under `definitions/connections/local/` (Git-ignored), then select them with `--add-connection local/my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
+Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/local/` (Git-ignored), then select them with `--add-connection local/my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
 
 ## Run logs
 
@@ -76,6 +87,7 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `dss_configure.py`: argument handling and task lifecycle.
 - `bootstrap.py`: DSS discovery, interpreter selection, and import paths.
 - `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.
+- `lib/passwords.py`: hidden prompt, local DSS encryption, and atomic JSON persistence.
 - `tasks/connections.py`: create-only connection task.
 - `definitions/connections/`: connection JSON definitions; private `local/` files are ignored by Git.
 - `tests/`: offline tests with fake CLI/SDK; no live DSS calls.
@@ -89,3 +101,5 @@ python3 -B -m unittest discover -s tests -v
 Live Linux/DSS verification is still required for interpreter-wrapper behavior, bundled SDK compatibility, TLS/dsscli configuration. No live instance was changed during initial development.
 
 API references: [DSS client](https://developer.dataiku.com/latest/api-reference/python/client.html), [connection creation](https://developer.dataiku.com/latest/concepts-and-examples/connections.html).
+
+Password encryption reference: [Dataiku password security](https://doc.dataiku.com/dss/latest/security/passwords-security.html).

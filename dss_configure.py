@@ -11,7 +11,8 @@ from lib.auth import temporary_admin_key
 from lib.client import api_client
 from lib.config import ConfigureError, load_config
 from lib.runlog import RunLog, error_summary
-from tasks.connections import add_connection, load_connection
+from tasks.connections import add_connection, load_connection, connection_path
+from lib.passwords import prompt_encrypt_save
 
 
 def build_parser():
@@ -21,6 +22,8 @@ def build_parser():
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
                          help="Create a connection from definitions/connections/DEFINITION.json; never overwrite.")
+    parser.add_argument("--pass", dest="prompt_password", action="store_true",
+                        help="Prompt, encrypt with local DSS, and save params.password in the selected JSON before creation.")
     return parser
 
 
@@ -30,10 +33,11 @@ def run(args, log):
         log.record('step', stage=stage)
         config = load_config(Path(__file__).resolve().with_name("config.json"))
         definition = None
+        definitions_dir = Path(__file__).resolve().parent / 'definitions/connections'
         if args.add_connection:
             stage = 'connection definition loading'
             log.record('step', stage=stage, definition=args.add_connection)
-            definition = load_connection(args.add_connection, Path(__file__).resolve().parent / 'definitions/connections')
+            definition = load_connection(args.add_connection, definitions_dir)
         stage = 'DSS runtime bootstrap'
         log.record('step', stage=stage, data_dir=str(config.data_dir), interpreter=str(config.interpreter))
         runtime = bootstrap(config)
@@ -46,7 +50,18 @@ def run(args, log):
             with api_client(config, key) as client:
                 stage = 'instance information request' if args.test else 'connection creation'
                 log.record('step', stage=stage)
-                result = client.get_instance_info().raw if args.test else add_connection(client, definition)
+                if args.test:
+                    result = client.get_instance_info().raw
+                else:
+                    def prepare_password():
+                        nonlocal stage
+                        stage = 'password encryption and JSON save'
+                        log.record('step', stage=stage)
+                        prompt_encrypt_save(config, connection_path(args.add_connection, definitions_dir), definition)
+                        log.record('password_saved', definition=args.add_connection)
+                        stage = 'connection creation'
+                        log.record('step', stage=stage)
+                    result = add_connection(client, definition, prepare=prepare_password if args.prompt_password else None)
                 stage = 'API session closure'
             stage = 'temporary admin key deletion'
             log.record('step', stage=stage)
@@ -77,6 +92,8 @@ def main(argv=None):
         parser.print_help()
         return 0
     args = parser.parse_args(argv)
+    if args.prompt_password and not args.add_connection:
+        parser.error("--pass requires --add-connection")
     try:
         log = RunLog(Path(__file__).resolve().parent, argv)
     except OSError:

@@ -15,6 +15,7 @@ import dss_configure
 from lib.auth import parse_key, temporary_admin_key
 from lib.config import Config, ConfigureError, load_config
 from lib.runlog import redact
+from lib.passwords import prompt_encrypt_save
 from tasks.connections import add_connection, load_connection
 
 
@@ -114,16 +115,66 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.python_paths, ('/other/python',))
 
 
-class ConnectionTests(unittest.TestCase):
-    def test_demo_load_resolves_only_explicit_env_references(self):
-        with patch.dict(os.environ, DSS_DEMO_SNOWFLAKE_PASSWORD='private-demo'):
-            body = load_connection('dss-configure-demo-snowflake', Path(dss_configure.__file__).parent / 'definitions/connections')
-        self.assertEqual(body['params']['password'], 'private-demo')
-        self.assertEqual(body['params']['namingRule']['tableNameDatasetNamePrefix'], '${projectKey}_')
+class PasswordTests(unittest.TestCase):
+    def test_prompt_encrypts_and_atomically_saves_only_ciphertext(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'entry.json'
+            body = {'name': 'demo', 'type': 'Snowflake', 'params': {}, 'creationTag': {'id': 'preserved'}}
+            path.write_text(json.dumps(body))
+            with patch('lib.passwords.getpass.getpass', return_value='prompt-secret'), patch('lib.passwords.subprocess.run') as run:
+                run.return_value = subprocess.CompletedProcess([], 0, '[INFO] loaded\ne:AES:fake-encrypted\n', 'prompt-secret')
+                prompt_encrypt_save(Config(Path('/data/dss')), path, body)
+            saved = path.read_text()
+            self.assertNotIn('prompt-secret', saved)
+            self.assertEqual(json.loads(saved)['params']['password'], 'e:AES:fake-encrypted')
+            self.assertEqual(json.loads(saved)['creationTag']['id'], 'preserved')
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(run.call_args.args[0], ['/data/dss/bin/dku', 'encrypt-password', 'prompt-secret'])
 
-    def test_missing_secret_stops_before_dss(self):
-        with patch.dict(os.environ, {}, clear=True), self.assertRaises(ConfigureError):
-            load_connection('dss-configure-demo-snowflake', Path(dss_configure.__file__).parent / 'definitions/connections')
+    def test_encrypt_failure_or_invalid_output_does_not_write(self):
+        for status, stdout in [(1, 'prompt-secret'), (0, 'not encrypted')]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / 'entry.json'
+                body = {'name': 'demo', 'params': {'password': 'old'}}
+                path.write_text(json.dumps(body))
+                before = path.read_bytes()
+                with patch('lib.passwords.getpass.getpass', return_value='prompt-secret'), patch('lib.passwords.subprocess.run') as run:
+                    run.return_value = subprocess.CompletedProcess([], status, stdout, 'prompt-secret')
+                    with self.assertRaises(ConfigureError) as error:
+                        prompt_encrypt_save(Config(Path('/data/dss')), path, body)
+                self.assertNotIn('prompt-secret', str(error.exception))
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(body['params']['password'], 'old')
+
+    def test_empty_password_leaves_file_unchanged(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'entry.json'
+            body = {'name': 'demo', 'params': {}}
+            path.write_text(json.dumps(body))
+            before = path.read_bytes()
+            with patch('lib.passwords.getpass.getpass', return_value=''), patch('lib.passwords.subprocess.run') as run:
+                with self.assertRaises(ConfigureError):
+                    prompt_encrypt_save(Config(Path('/data/dss')), path, body)
+            run.assert_not_called()
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_pass_requires_add_connection_before_logging(self):
+        with patch('dss_configure.RunLog') as log, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                dss_configure.main(['--test', '--pass'])
+            log.assert_not_called()
+
+
+class ConnectionTests(unittest.TestCase):
+    def test_no_pass_keeps_password_values_as_supplied(self):
+        for params in [{}, {'password': ''}, {'password': 'plaintext'}, {'password': 'e:AES:local-value'}]:
+            with self.subTest(params=params), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / 'entry.json'
+                body = {'name': 'demo', 'type': 'Snowflake', 'params': params}
+                path.write_text(json.dumps(body))
+                before = path.read_bytes()
+                self.assertEqual(load_connection('entry', root)['params'], params)
+                self.assertEqual(path.read_bytes(), before)
 
     def test_traversal_rejected(self):
         with self.assertRaises(ConfigureError):
@@ -140,12 +191,6 @@ class ConnectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigureError, 'unsupported'):
                 load_connection('entry', root)
 
-    def test_encrypted_export_rejected(self):
-        with tempfile.TemporaryDirectory() as root:
-            (Path(root) / 'entry.json').write_text(json.dumps({'name': 'demo', 'type': 'Snowflake', 'params': {'password': 'e:AES:example'}}))
-            with self.assertRaisesRegex(ConfigureError, 'encrypted'):
-                load_connection('entry', root)
-
     def test_existing_never_created_modified_or_deleted(self):
         client = MagicMock()
         client.list_connections.return_value = {'demo': {}}
@@ -153,6 +198,10 @@ class ConnectionTests(unittest.TestCase):
             add_connection(client, {'name': 'demo', 'type': 'Snowflake', 'params': {}})
         client.create_connection.assert_not_called()
         client.get_connection.assert_not_called()
+        prepare = MagicMock()
+        with self.assertRaises(ConfigureError):
+            add_connection(client, {'name': 'demo'}, prepare=prepare)
+        prepare.assert_not_called()
 
     def test_permission_error_is_not_absence(self):
         client = MagicMock()
@@ -174,7 +223,7 @@ class ConnectionTests(unittest.TestCase):
 
 
 class OfflineIntegrationTests(unittest.TestCase):
-    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False):
+    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False, prompt=False):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             data = root / 'data'
@@ -196,6 +245,14 @@ else:
     sys.exit(int(os.environ.get('TEST_CLEANUP_FAIL', '0')))
 ''')
             (data / 'bin/dsscli').chmod(0o700)
+            (data / 'bin/dku').write_text('#!' + sys.executable + '''
+import os, sys
+assert sys.argv[1:] == ['encrypt-password', 'prompt-secret-value']
+with open(os.environ['TEST_TRACE'], 'a') as f:
+    f.write('password-encrypted\\n')
+print('e:AES:offline-encrypted')
+''')
+            (data / 'bin/dku').chmod(0o700)
             (install / 'python/dataikuapi.py').write_text('''
 import os
 class DSSClient:
@@ -205,7 +262,7 @@ class DSSClient:
     def list_connections(self):
         return {'dss-configure-demo-snowflake': {}} if os.environ.get('TEST_EXISTING') == '1' else {}
     def create_connection(self, **body):
-        assert body['params']['password'] == 'connection-password-must-not-leak'
+        assert body['params']['password'] == ('e:AES:offline-encrypted' if os.environ.get('TEST_PROMPT') == '1' else '')
         with open(os.environ['TEST_TRACE'], 'a') as f:
             f.write('connection-created\\n')
     def get_connection(self, name):
@@ -228,15 +285,24 @@ class DSSClient:
                 (data / 'bin/python').chmod(0o700)
                 interpreter = None
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
-            env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), TEST_EXISTING=str(int(existing)), DSS_DEMO_SNOWFLAKE_PASSWORD='connection-password-must-not-leak', PYTHONDONTWRITEBYTECODE='1')
+            env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), TEST_EXISTING=str(int(existing)), TEST_PROMPT=str(int(prompt)), PYTHONDONTWRITEBYTECODE='1')
             arguments = ['--add-connection', 'dss-configure-demo-snowflake'] if add else ['--test']
-            result = subprocess.run([sys.executable, str(toolkit / 'dss_configure.py'), *arguments], capture_output=True, text=True, env=env)
+            command = [sys.executable, str(toolkit / 'dss_configure.py'), *arguments]
+            if prompt:
+                # Fake hidden terminal input in this offline subprocess only.
+                command = [sys.executable, '-c',
+                           'import sys; sys.path.insert(0, sys.argv.pop(1)); import lib.passwords; lib.passwords.getpass.getpass = lambda _: "prompt-secret-value"; import dss_configure; sys.exit(dss_configure.main())',
+                           str(toolkit), *arguments, '--pass']
+            result = subprocess.run(command, capture_output=True, text=True, env=env)
             log_messages = [line for line in result.stderr.splitlines() if line.startswith('Run log: ')]
             self.assertEqual(len(log_messages), 1, result.stderr)
             log_path = log_messages[0][len('Run log: '):]
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)
-            self.assertNotIn('connection-password-must-not-leak', logs + result.stdout + result.stderr)
+            self.assertNotIn('prompt-secret-value', logs + result.stdout + result.stderr)
+            if prompt and not existing:
+                saved = json.loads((toolkit / 'definitions/connections/dss-configure-demo-snowflake.json').read_text())
+                self.assertEqual(saved['params']['password'], 'e:AES:offline-encrypted')
             self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)
             self.assertEqual(Path(log_path).parent.stat().st_mode & 0o777, 0o700)
             events = [json.loads(line) for line in logs.splitlines()]
@@ -251,6 +317,16 @@ class DSSClient:
                 self.assertEqual(error['error_type'], 'RuntimeError')
                 self.assertTrue(error['frames'])
             return result, trace.read_text().splitlines()
+
+    def test_prompt_encrypt_save_create_and_cleanup_end_to_end(self):
+        result, trace = self.invoke(add=True, prompt=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(trace, ['api-key-create', 'password-encrypted', 'connection-created', 'api-key-delete'])
+
+    def test_existing_connection_does_not_prompt_or_encrypt(self):
+        result, trace = self.invoke(add=True, prompt=True, existing=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
 
     def test_create_connection_end_to_end_and_cleanup(self):
         result, trace = self.invoke(add=True)

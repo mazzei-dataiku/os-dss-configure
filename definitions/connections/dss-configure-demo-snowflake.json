@@ -18,6 +18,6 @@
     "role": "FEDEMO",
     "defaultSchema": "PUBLIC",
     "user": "FEDEMO",
-    "password": "${env:DSS_DEMO_SNOWFLAKE_PASSWORD}"
+    "password": ""
   }
 }

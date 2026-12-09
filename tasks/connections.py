@@ -1,6 +1,5 @@
 """Create connections from JSON; never modify or delete existing connections."""
 import json
-import os
 import re
 from pathlib import Path
 
@@ -10,24 +9,7 @@ from lib.config import ConfigureError
 CREATE_FIELDS = {'name', 'type', 'params', 'usableBy', 'allowedGroups', 'description'}
 
 
-def resolve_values(value):
-    if isinstance(value, dict):
-        return {key: resolve_values(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve_values(item) for item in value]
-    if isinstance(value, str):
-        match = re.fullmatch(r'\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}', value)
-        if match:
-            resolved = os.environ.get(match[1])
-            if not resolved:
-                raise ConfigureError('A required connection credential/environment variable is missing or empty: ' + match[1])
-            return resolved
-        if value.startswith('e:AES:') or value in ('__REDACTED__', '[REDACTED]'):
-            raise ConfigureError('Replace exported encrypted/redacted values with destination credentials or ${env:VARIABLE} references.')
-    return value
-
-
-def load_connection(selector, root):
+def connection_path(selector, root):
     # Named files under definitions/connections, optionally in its ignored local/ directory.
     if not re.fullmatch(r'(?:local/)?[A-Za-z0-9][A-Za-z0-9_.-]*', selector):
         raise ConfigureError('Choose a definition name, optionally prefixed with local/.')
@@ -36,6 +18,11 @@ def load_connection(selector, root):
     path = (root / name).resolve()
     if root not in path.parents:
         raise ConfigureError('Connection definition must stay under definitions/connections/.')
+    return path
+
+
+def load_connection(selector, root):
+    path = connection_path(selector, root)
     try:
         body = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -58,14 +45,16 @@ def load_connection(selector, root):
         raise ConfigureError('allowedGroups must be a list of group names.')
     if body.get('description') is not None and not isinstance(body['description'], str):
         raise ConfigureError('description must be a string.')
-    return resolve_values(body)
+    return body
 
 
-def add_connection(client, body):
+def add_connection(client, body, prepare=None):
     name = body['name']
     # An authentication/network error propagates; it is never treated as absence.
     if name in client.list_connections():
         raise ConfigureError('Connection already exists; no changes made.')
+    if prepare:
+        prepare()
     try:
         client.create_connection(name=name, type=body['type'], params=body['params'],
                                  usable_by=body.get('usableBy', 'ALL'),
