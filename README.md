@@ -22,7 +22,7 @@ You can also edit the local `config.json` directly. `examples/config.example.jso
 |---|---|
 | `data_dir` | Absolute DSS data-directory path. |
 | `host`, `port`, `scheme` | Local endpoint. Defaults: `localhost`, `11000`, `http`. HTTPS is supported with certificate verification enabled; the certificate must cover the configured hostname. |
-| `command_timeout` | Timeout in seconds for local discovery and dsscli operations. |
+| `command_timeout` | Timeout in seconds for local discovery/dsscli operations and each HTTP connect/read during an explicit cluster attach attempt. |
 
 The script automatically discovers the active installation and uses `${data_dir}/bin/python`. No installation path or Python path configuration is needed for the normal setup. Advanced overrides (`install_dir`, `python`, `ca_bundle`, and `python_paths`) remain supported if needed; TLS certificate verification stays enabled.
 
@@ -150,13 +150,33 @@ A `.json` suffix is optional. The filename selects the definition; its `name` is
 }
 ```
 
-The top-level fields are limited to `name`, `type`, `architecture`, and `params`. This first implementation supports only the EKS attachment type and explicitly requires `KUBERNETES`. The plugin parameters follow the reference playbook; they remain provider-specific and need validation against your installed plugin version. Existing provider presets may be represented in `params`; the helper checks the AWS cluster name and the region for INLINE definitions, rather than inventing preset fields. When reusing an export, take only these create fields; generated IDs, runtime state, and other metadata are rejected. This task does not prompt for or encrypt AWS credentials. Keep credentials out of tracked definitions and use the intended AWS identity/preset when attachment is implemented later.
+The top-level fields are limited to `name`, `type`, `architecture`, and `params`. This first implementation supports only the EKS attachment type and explicitly requires `KUBERNETES`. The plugin parameters follow the reference playbook; they remain provider-specific and need validation against your installed plugin version. Existing provider presets may be represented in `params`; the helper checks the AWS cluster name and the region for INLINE definitions, rather than inventing preset fields. When reusing an export, take only these create fields; generated IDs, runtime state, and other metadata are rejected. This task does not prompt for or encrypt AWS credentials. Keep credentials out of tracked definitions and use the intended AWS identity/preset when explicitly attempting attachment.
 
 Before creation, successful plugin/cluster list calls verify API access, confirm the plugin exists, and check the requested DSS name against existing names/IDs. An existing definition is refused, without modification or deletion. Authentication/network failures are not treated as absence. Creation calls `client.create_cluster(...)` once with an explicit Kubernetes architecture. Read-back uses the returned handle and checks that saved settings contain the requested values. Only a small registration summary is printed/logged; the JSON body and provider credentials are not dumped. `start_attach_performed` is always `false`.
 
 A timeout or failed/mismatched read-back may leave a created definition. Inspect Administration > Clusters before retrying; no automatic retry or rollback occurs. The standard temporary admin key is deleted on completion/failure. A successful registration does not verify AWS credentials, EKS reachability, Kubernetes permissions, or workload execution. No live DSS/AWS calls were made during development.
 
 API references: [cluster creation](https://developer.dataiku.com/latest/api-reference/python/client.html#dataikuapi.DSSClient.create_cluster), [managed cluster workflow](https://doc.dataiku.com/dss/latest/containers/managed-k8s-clusters.html).
+
+## Try Start/Attach on a registered EKS definition
+
+After registration, use the exact DSS `cluster_id` returned by `--add-cluster`:
+
+```bash
+python3 dss_configure.py --attach-cluster dss-configure-demo-eks
+```
+
+Substitute your registered ID. This is a separate explicit action; `--add-cluster` remains registration-only. The attach command reads the current settings from DSS, so corrections made under Administration > Clusters are respected. It does not reload or save your local definition JSON.
+
+The command checks that the registered object has the existing-EKS attachment type and Kubernetes architecture. EKS creation types/manual/other provider clusters are refused. A RUNNING cluster returns `already_running` without sending another start request. Only state NONE permits a start request; STARTING, STOPPING, or unrecognized states produce a warning without one. It calls the SDK's `cluster.start()` once, then reads status once. Only RUNNING is reported as `attached`; a STARTING response is `attach_in_progress`, not confirmed success. No automatic retries, polling, stop/detach, deletion, parameter rewrite, default-cluster selection, or workload submission occurs.
+
+Each SDK HTTP connect/read is bounded by `config.json`'s `command_timeout` (default 60 seconds). This is not an overall wall-clock limit or server-side cancellation. A timeout, interrupt, or failed verification can leave a server operation running or completed: inspect its status in DSS before another attempt. The temporary administrative key is still cleaned up when the client completes or fails normally. Repeated explicit attempts are operator decisions, not an automatic retry loop.
+
+Warnings are printed and recorded as `cluster_attach_warning` with the stage, exception type/HTTP status when available, and a diagnostic category/reason. Recognized patterns distinguish missing/expired/invalid AWS credentials, AWS permission failures, EKS cluster lookup failures, Kubernetes authentication, TLS/DNS/network issues, missing local tools, and configuration rejection. Reasons are fixed explanations derived from known patterns; arbitrary provider error text, response bodies, kubeconfigs, headers, URLs, commands, and credentials are not persisted. For unclassified failures, inspect DSS's cluster operation details for the precise provider message. Stack frames still identify the failing code location.
+
+A warning returns a nonzero exit status **after key cleanup**, including an in-progress/uncertain operation. The registered definition remains available for GUI correction. Check Administration > Clusters, wait for any ongoing operation to finish, correct the settings if needed, then explicitly rerun `--attach-cluster` with the same ID. No live DSS/AWS attachment was performed during development; validate against a development cluster before customer rollout.
+
+API reference: [DSS cluster start/status methods](https://developer.dataiku.com/latest/api-reference/python/other-administration.html#dataikuapi.dss.admin.DSSCluster).
 
 ## MUS and cgroups v2
 
@@ -369,7 +389,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `examples/`: tracked JSON examples and the default cgroups template.
 - `examples/cgroups/README.md`: cgroup template selection and optional local override instructions.
 - `tasks/connections.py`: create-only connection task.
-- `tasks/clusters.py`: create-only existing-EKS registration, without Start/Attach.
+- `tasks/clusters.py`: existing-EKS registration and a separate guarded Start/Attach attempt.
+- `lib/cluster_diagnostics.py`: allowlisted provider-error categories and operator guidance.
 - `definitions/clusters/`: cluster JSON definitions; all files are local and ignored by Git.
 - `definitions/connections/`: connection JSON definitions; all files are local and ignored by Git.
 - `tests/`: offline tests with fake CLI/SDK; no live DSS calls.

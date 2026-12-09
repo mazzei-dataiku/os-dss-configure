@@ -1,4 +1,4 @@
-"""Register existing EKS cluster definitions; never install, start, or attach."""
+"""Register existing EKS definitions and explicitly attempt guarded attachment."""
 from copy import deepcopy
 
 from lib.config import ConfigureError
@@ -65,3 +65,65 @@ def add_cluster(client, body):
     return {'status': 'registered', 'cluster_id': cluster_id, 'name': body['name'],
             'type': body['type'], 'architecture': body['architecture'],
             'start_attach_performed': False}
+
+
+def attach_cluster(client, cluster_id, log, timeout=60):
+    """Try one Start/Attach on a registered existing-EKS definition only."""
+    import re
+    from lib.client import bounded_requests
+    from lib.cluster_diagnostics import diagnose
+
+    if not isinstance(cluster_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,199}', cluster_id):
+        raise ConfigureError('Use the exact registered DSS cluster_id, not a filename, path, or AWS ARN.')
+    stage = 'preflight'
+    attempted = False
+    next_step = 'Review Administration > Clusters in DSS and check the operation state before retrying. If needed, correct the registered cluster settings there, then explicitly retry --attach-cluster with the same DSS ID. Current GUI settings will be used; local JSON is not reapplied.'
+    def warning(status, code, reason, **extra):
+        details = {'code': code, 'reason': reason, **extra}
+        log.record('cluster_attach_warning', cluster_id=cluster_id, stage=stage,
+                   start_attach_performed=attempted, diagnostic=details, next=next_step)
+        return {'status': status, 'cluster_id': cluster_id, 'start_attach_performed': attempted,
+                'warning': details, 'next': next_step}
+    try:
+        with bounded_requests(client, timeout):
+            cluster = client.get_cluster(cluster_id)
+            settings = cluster.get_settings().get_raw()
+            if settings.get('type') != EKS_ATTACH_TYPE or settings.get('architecture') != 'KUBERNETES':
+                return warning('attach_not_attempted', 'unsupported_cluster_type',
+                               'Start/Attach is restricted to existing-EKS attachment definitions with KUBERNETES architecture; no operation was sent.')
+            state = cluster.get_status().get_raw().get('state')
+            log.record('cluster_attach_preflight', cluster_id=cluster_id,
+                       state=state if state in ('NONE', 'STARTING', 'RUNNING', 'STOPPING') else 'UNRECOGNIZED')
+            if state == 'RUNNING':
+                return {'status': 'already_running', 'cluster_id': cluster_id,
+                        'start_attach_performed': False, 'state': state}
+            if state != 'NONE':
+                return warning('attach_not_attempted', 'cluster_state_not_ready',
+                               'The cluster is transitioning or has an unrecognized state. Inspect DSS before trying Start/Attach; no operation was sent.')
+            stage = 'start_attach'
+            log.record('cluster_attach_attempt', cluster_id=cluster_id, request_timeout_seconds=timeout)
+            # Mark uncertain once the request could be sent. Never retry it.
+            attempted = True
+            cluster.start()
+            stage = 'verification'
+            state = cluster.get_status().get_raw().get('state')
+            if state == 'RUNNING':
+                log.record('cluster_attached', cluster_id=cluster_id, state=state)
+                return {'status': 'attached', 'cluster_id': cluster_id,
+                        'start_attach_performed': True, 'state': state}
+            if state == 'STARTING':
+                return warning('attach_in_progress', 'verification_pending',
+                               'DSS reports STARTING. The request was accepted, but attachment is not confirmed yet. Inspect DSS; no polling or retry was performed.')
+            return warning('attach_uncertain', 'running_state_not_confirmed',
+                           'DSS did not report RUNNING after Start/Attach. Inspect the cluster operation details and configuration in DSS before retrying.')
+    except ConfigureError:
+        raise
+    except KeyboardInterrupt as error:
+        log.failure(error, 'cluster attachment ' + stage)
+        return warning('attach_uncertain' if attempted else 'attach_not_attempted', 'interrupted',
+                       'The client was interrupted. A submitted attach may still be running; inspect DSS before trying again.')
+    except Exception as error:
+        diagnostic = diagnose(error)
+        log.failure(error, 'cluster attachment ' + stage)
+        uncertain = attempted and (stage == 'verification' or diagnostic['code'] in ('timeout', 'network_connection', 'unclassified_error') or diagnostic.get('http_status', 0) >= 500)
+        return warning('attach_uncertain' if uncertain else 'attach_failed' if attempted else 'attach_not_attempted', **diagnostic)

@@ -13,7 +13,7 @@ from lib.config import ConfigureError, load_config
 from tasks.mus import configure_mus
 from tasks.cgroups import configure_cgroups, definition_path as cgroups_definition_path
 from lib.runlog import RunLog, error_summary
-from tasks.clusters import add_cluster, load_cluster
+from tasks.clusters import add_cluster, load_cluster, attach_cluster
 from tasks.connections import add_connection, load_connection, connection_path
 from lib.passwords import prompt_encrypt_save, environment_password
 
@@ -27,6 +27,8 @@ def build_parser():
                          help="Create from definitions/connections/DEFINITION.json; see examples/connections/README.md.")
     actions.add_argument("--add-cluster", metavar="DEFINITION",
                          help="Register from definitions/clusters/DEFINITION.json; never Start/Attach.")
+    actions.add_argument("--attach-cluster", metavar="CLUSTER_ID",
+                         help="Try Start/Attach once on a registered existing-EKS definition, using its current DSS settings.")
     actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
@@ -62,7 +64,7 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'connection creation')
+                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'connection creation')
                 log.record('step', stage=stage)
                 if args.test:
                     result = client.get_instance_info().raw
@@ -72,6 +74,8 @@ def run(args, log):
                     result = configure_cgroups(client, config, cgroups_definition_path(Path(__file__).resolve().parent))
                 elif args.add_cluster:
                     result = add_cluster(client, definition)
+                elif args.attach_cluster:
+                    result = attach_cluster(client, args.attach_cluster, log, timeout=config.command_timeout)
                 else:
                     def prepare_password():
                         nonlocal stage
@@ -92,6 +96,9 @@ def run(args, log):
         output = json.dumps(result, indent=2)
         log.record('result', result=result)
         print(output)
+        if args.attach_cluster and isinstance(result, dict) and 'warning' in result:
+            print('WARNING: ' + result['warning']['reason'], file=sys.stderr)
+            return 1
         return 0
     except ConfigureError as error:
         log.failure(error, stage)

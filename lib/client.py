@@ -13,3 +13,19 @@ def api_client(config, key):
         session = getattr(client, "_session", None)
         if session is not None:
             session.close()
+
+
+@contextmanager
+def bounded_requests(client, timeout):
+    """Apply a requests connect/read timeout while SDK methods run synchronously."""
+    from functools import partial
+    from lib.config import ConfigureError
+    session = getattr(client, '_session', None)
+    request = getattr(session, 'request', None)
+    if not callable(request) or type(timeout) is not int or timeout <= 0:
+        raise ConfigureError('Cannot establish an HTTP timeout for the attach attempt; no Start/Attach call made.')
+    session.request = partial(request, timeout=timeout)
+    try:
+        yield
+    finally:
+        session.request = request
