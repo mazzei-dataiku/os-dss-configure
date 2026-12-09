@@ -41,9 +41,52 @@ The Spark `conf` list follows the supplied sample:
 | `spark.driver.host` | `"__LOCAL_PRIVATE_IP__"`, resolved before saving |
 | `spark.dku.driver.host` | `"__LOCAL_PRIVATE_IP__"`, resolved before saving |
 
-These values reproduce the requested example, rather than choosing memory/partition sizing for every workload. Cloud credential injection is initially disabled; edit it for your intended identity model.
+These values reproduce the requested example, rather than choosing memory/partition sizing for every workload. Managed cloud credentials are enabled for AWS in this example, matching the supplied export; review the scope described below before applying.
 
 `settings.json` enables Spark and selects `k8s-spark` for Jupyter, SEK, interactive, and new Spark engine defaults, following the exported field structure. Omit that file if you only want named configurations. Other Spark shared settings, such as extra JARs, environment variables, native processors, generic execution overrides, and YARN settings, may be supplied using their exported keys.
+
+## Managed cloud credentials
+
+Configure these per execution config, in `definitions/spark/execution-configs/k8s-spark.json`. They are not root `config.json` settings. The existing API merge supports `cloudCredentialsSettings`; no new command or passwords in this object are needed.
+
+The baseline example matches the supplied AWS configuration:
+
+```json
+"cloudCredentialsSettings": {
+  "enabled": true,
+  "aws": {
+    "mode": "ANY_MATCH",
+    "connections": [],
+    "provideGlueClientCredential": true
+  },
+  "azure": {
+    "mode": "NONE",
+    "connections": [],
+    "provideGlueClientCredential": true
+  },
+  "gcp": {
+    "mode": "NONE",
+    "connections": [],
+    "provideGlueClientCredential": true
+  }
+}
+```
+
+`aws.mode: "ANY_MATCH"` represents **From any AWS connection**. The empty `connections` list does not mean AWS credentials are disabled in this mode; it is not a fixed connection selection. `provideGlueClientCredential` follows the supplied export. Azure and GCP remain disabled by `mode: "NONE"`. The example contains no AWS access keys or secrets; DSS uses the credentials provided by its configured connections. This does not create connections, configure IAM policies, or grant AWS permissions.
+
+To disable managed injection entirely, set `cloudCredentialsSettings.enabled` to `false`. To disable only AWS, set `aws.mode` to `"NONE"`. For other selection modes, use the exact values from your DSS export/GUI; structural validation checks types, while the installed DSS validates provider mode support.
+
+Existing local files are preserved by `git pull` and `cp -n`. If you copied the earlier example with `enabled: false`, update that block in your local execution JSON, keeping the rest of your file and edited ECR build configuration:
+
+```bash
+git pull
+vi definitions/spark/execution-configs/k8s-spark.json
+python3 dss_configure.py --configure-spark
+```
+
+The merge preserves unspecified provider fields and replaces an explicitly supplied `connections` list. Booleans must be JSON booleans, provider configurations must be objects, modes must be nonempty strings, and connection selections must be lists of nonempty connection names. The same checks run on the final merged execution config before saving. No credentials or property values are logged.
+
+Reference: [Dataiku Spark on EKS example using managed AWS credentials](https://developer.dataiku.com/latest/tutorials/data-engineering/spark-rapids/index.html).
 
 ## Optional worker selector
 

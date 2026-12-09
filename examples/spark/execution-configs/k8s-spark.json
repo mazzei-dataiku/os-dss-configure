@@ -59,7 +59,22 @@
     "customSHMValueMB": -1
   },
   "cloudCredentialsSettings": {
-    "enabled": false
+    "enabled": true,
+    "aws": {
+      "mode": "ANY_MATCH",
+      "connections": [],
+      "provideGlueClientCredential": true
+    },
+    "azure": {
+      "mode": "NONE",
+      "connections": [],
+      "provideGlueClientCredential": true
+    },
+    "gcp": {
+      "mode": "NONE",
+      "connections": [],
+      "provideGlueClientCredential": true
+    }
   },
   "imageBuildConfig": "default-image-build"
 }

@@ -53,7 +53,28 @@ def _unique(items, field):
         raise ConfigureError('Duplicate runtime configuration names/property keys are not allowed.')
 
 
+def _validate_cloud_credentials(value):
+    if not isinstance(value, dict):
+        raise ConfigureError('cloudCredentialsSettings must be a JSON object.')
+    if 'enabled' in value and type(value['enabled']) is not bool:
+        raise ConfigureError('Managed cloud credentials enabled must be a boolean.')
+    for provider in ('aws', 'azure', 'gcp'):
+        if provider not in value:
+            continue
+        settings = value[provider]
+        if not isinstance(settings, dict):
+            raise ConfigureError('Managed cloud provider settings must be JSON objects.')
+        if 'mode' in settings and (not isinstance(settings['mode'], str) or not settings['mode'].strip()):
+            raise ConfigureError('Managed cloud credential mode must be a nonempty string.')
+        if 'connections' in settings and (not isinstance(settings['connections'], list) or any(not isinstance(name, str) or not name.strip() for name in settings['connections'])):
+            raise ConfigureError('Managed cloud credential connections must be a list of nonempty connection names.')
+        if 'provideGlueClientCredential' in settings and type(settings['provideGlueClientCredential']) is not bool:
+            raise ConfigureError('provideGlueClientCredential must be a boolean.')
+
+
 def _validate_tree(value, field=''):
+    if field == 'cloudCredentialsSettings':
+        _validate_cloud_credentials(value)
     list_fields = {'conf', 'properties', 'customLimits', 'customRequests', 'namespaceLabels', 'allowedGroups', 'pushConfigs', 'hostPathVolumes', 'additionalSparkSubmitJars', 'environmentVariables'}
     object_fields = {'dockerBuilderConfig', 'dkuInClusterBuilderConfig', 'openshiftBuilderConfig', 'dockerRuntimeConfig', 'kubernetesRuntimeConfig', 'kubernetesSettings', 'kubernetesResources', 'cloudCredentialsSettings', 'engineCreationSettings', 'defaultWebappsK8SExposition', 'defaultWebappsDockerExposition', 'yarnClusterSettings'}
     if (field in list_fields and not isinstance(value, list)) or (field in object_fields and not isinstance(value, dict)):

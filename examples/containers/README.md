@@ -38,6 +38,16 @@ Each build/execution file contains one raw DSS object, not an array or a `contai
 
 Both execution examples use literal `dssns-${dssUserLogin}`, namespace creation/compliance, memory request/limit **500/2000 MB**, and CPU request/limit **0.5/2**. The toolkit preserves the DSS user expression. Namespace labels and other Kubernetes options can be edited in the local objects. The GPU limit does not install GPU drivers or a Kubernetes device plugin.
 
+## Memory requests and limits
+
+The requested examples use a **500 MB memory request** and **2000 MB limit**. Kubernetes schedules against the request, so these pods can consume up to four times their scheduled memory budget. When many pods grow above their requests, nodes can experience memory pressure and evictions or OOM events. The gap alone does not immediately kill a pod; exceeding its own memory limit can cause an OOM kill independently.
+
+For more conservative scheduling, set `memRequestMB` equal to `memLimitMB`, sized for the workload's actual requirements. For example, if a 2000 MB budget is appropriate for a job, use **2000/2000** in its local execution JSON. The shipped **500/2000** values remain as originally requested; the tool validates request <= limit but does not automatically align them. This guidance concerns memory; a higher CPU limit than request can be a deliberate bursting choice.
+
+After editing either or both local container execution configs, rerun `python3 dss_configure.py --configure-containers`. Equal memory requests and limits do not prevent a workload from exhausting its own limit, and do not alone establish Kubernetes Guaranteed QoS when other resource settings differ.
+
+References: [Kubernetes resource management](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/), [pod QoS requirements](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/).
+
 ## Optional node selector
 
 `kubernetesRuntimeConfig.nodeSelector` is explicitly `""` so no node selector is active initially. Keep it a string, not JSON `null`. To pin a local execution config to a worker pool, change that field, for example:
