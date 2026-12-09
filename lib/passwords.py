@@ -1,4 +1,4 @@
-"""Prompt for a connection password and persist only DSS-encrypted output."""
+"""Receive or prompt for a password and persist only DSS-encrypted output."""
 import getpass
 import json
 import os
@@ -11,7 +11,16 @@ import warnings
 from lib.config import ConfigureError
 
 
-def prompt_encrypt_save(config, path, body):
+def environment_password(name):
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
+        raise ConfigureError('--get-pass expects an exported environment variable name, not a password value.')
+    value = os.environ.get(name)
+    if not value:
+        raise ConfigureError('The --get-pass environment variable is missing or empty: ' + name)
+    return value
+
+
+def prompt_encrypt_save(config, path, body, password=None):
     path = Path(path)
     try:
         before = path.read_bytes()
@@ -20,12 +29,13 @@ def prompt_encrypt_save(config, path, body):
             raise ConfigureError('Connection JSON changed during this run; no password saved.')
     except (OSError, ValueError):
         raise ConfigureError('Cannot read the selected connection JSON; no password saved.') from None
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter('error', getpass.GetPassWarning)
-            password = getpass.getpass('Connection password: ')
-    except (EOFError, getpass.GetPassWarning):
-        raise ConfigureError('--pass requires a terminal capable of hidden password entry.') from None
+    if password is None:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('error', getpass.GetPassWarning)
+                password = getpass.getpass('Connection password: ')
+        except (EOFError, getpass.GetPassWarning):
+            raise ConfigureError('--pass requires a terminal capable of hidden password entry.') from None
     if not password:
         raise ConfigureError('No password entered; JSON and connections were left unchanged.')
     try:

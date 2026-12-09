@@ -15,7 +15,7 @@ import dss_configure
 from lib.auth import parse_key, temporary_admin_key
 from lib.config import Config, ConfigureError, load_config
 from lib.runlog import redact
-from lib.passwords import prompt_encrypt_save
+from lib.passwords import prompt_encrypt_save, environment_password
 from tasks.connections import add_connection, load_connection
 
 
@@ -113,6 +113,28 @@ class ConfigTests(unittest.TestCase):
             config = load_config(path)
             self.assertEqual(config.install_dir, Path('/opt/custom'))
             self.assertEqual(config.python_paths, ('/other/python',))
+
+
+class EnvironmentPasswordTests(unittest.TestCase):
+    def test_exported_value_received_without_prompt(self):
+        with patch.dict(os.environ, DEMO_PASSWORD='env-secret'):
+            self.assertEqual(environment_password('DEMO_PASSWORD'), 'env-secret')
+
+    def test_missing_empty_and_invalid_variable_names(self):
+        for name, environment in [('MISSING_DEMO_PASSWORD', {}), ('EMPTY_DEMO_PASSWORD', {'EMPTY_DEMO_PASSWORD': ''}), ('$PASSWORD', {})]:
+            with self.subTest(name=name), patch.dict(os.environ, environment, clear=True):
+                with self.assertRaises(ConfigureError):
+                    environment_password(name)
+
+    def test_password_options_are_exclusive_and_require_connection(self):
+        cases = [['--test', '--get-pass', 'DEMO_PASSWORD'],
+                 ['--add-connection', 'demo', '--pass', '--get-pass', 'DEMO_PASSWORD'],
+                 ['--add-connection', 'demo', '--get-pass']]
+        for argv in cases:
+            with self.subTest(argv=argv), patch('dss_configure.RunLog') as log:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    dss_configure.main(argv)
+                log.assert_not_called()
 
 
 class PasswordTests(unittest.TestCase):
@@ -223,7 +245,7 @@ class ConnectionTests(unittest.TestCase):
 
 
 class OfflineIntegrationTests(unittest.TestCase):
-    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False, prompt=False):
+    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False, prompt=False, from_env=False, env_value="prompt-secret-value"):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             data = root / 'data'
@@ -285,9 +307,15 @@ class DSSClient:
                 (data / 'bin/python').chmod(0o700)
                 interpreter = None
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
-            env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), TEST_EXISTING=str(int(existing)), TEST_PROMPT=str(int(prompt)), PYTHONDONTWRITEBYTECODE='1')
+            env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), TEST_EXISTING=str(int(existing)), TEST_PROMPT=str(int(prompt or from_env)), PYTHONDONTWRITEBYTECODE='1')
+            if from_env and env_value is not None:
+                env['DSS_TEST_PASSWORD'] = env_value
+            else:
+                env.pop('DSS_TEST_PASSWORD', None)
             arguments = ['--add-connection', 'dss-configure-demo-snowflake'] if add else ['--test']
             command = [sys.executable, str(toolkit / 'dss_configure.py'), *arguments]
+            if from_env:
+                command += ['--get-pass', 'DSS_TEST_PASSWORD']
             if prompt:
                 # Fake hidden terminal input in this offline subprocess only.
                 command = [sys.executable, '-c',
@@ -300,7 +328,7 @@ class DSSClient:
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)
             self.assertNotIn('prompt-secret-value', logs + result.stdout + result.stderr)
-            if prompt and not existing:
+            if (prompt or from_env) and not existing and result.returncode == 0:
                 saved = json.loads((toolkit / 'definitions/connections/dss-configure-demo-snowflake.json').read_text())
                 self.assertEqual(saved['params']['password'], 'e:AES:offline-encrypted')
             self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)
@@ -317,6 +345,24 @@ class DSSClient:
                 self.assertEqual(error['error_type'], 'RuntimeError')
                 self.assertTrue(error['frames'])
             return result, trace.read_text().splitlines()
+
+    def test_environment_password_encrypts_without_terminal(self):
+        result, trace = self.invoke(add=True, from_env=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(trace, ['api-key-create', 'password-encrypted', 'connection-created', 'api-key-delete'])
+
+    def test_environment_password_survives_dss_python_relaunch(self):
+        result, trace = self.invoke(add=True, from_env=True, wrapper=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(trace, ['api-key-create', 'password-encrypted', 'connection-created', 'api-key-delete'])
+
+    def test_missing_or_empty_env_password_leaves_connection_uncreated(self):
+        for value in [None, '']:
+            with self.subTest(value=value):
+                result, trace = self.invoke(add=True, from_env=True, env_value=value)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('missing or empty', result.stderr)
+                self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
 
     def test_prompt_encrypt_save_create_and_cleanup_end_to_end(self):
         result, trace = self.invoke(add=True, prompt=True)

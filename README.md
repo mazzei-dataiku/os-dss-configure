@@ -56,7 +56,26 @@ cp definitions/connections/dss-configure-demo-snowflake.json definitions/connect
 python3 dss_configure.py --add-connection local/demo-snowflake --pass
 ```
 
-`--pass` writes to whichever definition you select, including a tracked demo if selected directly. Keep actual credentials out of commits. An existing connection is rejected before prompting or changing the file. Encryption or save failure prevents creation; if API creation later fails, the encrypted JSON remains available for inspection and reuse. Only `params.password` is handled by this initial prompt option.
+`--pass` writes to whichever definition you select, including a tracked demo if selected directly. Keep actual credentials out of commits. An existing connection is rejected before prompting or changing the file. Encryption or save failure prevents creation; if API creation later fails, the encrypted JSON remains available for inspection and reuse. Only `params.password` is handled by these password options.
+
+### Receive a password from an exported variable
+
+```bash
+read -rsp 'Snowflake password: ' DSS_DEMO_SNOWFLAKE_PASSWORD; echo
+export DSS_DEMO_SNOWFLAKE_PASSWORD
+python3 dss_configure.py --add-connection local/demo-snowflake --get-pass DSS_DEMO_SNOWFLAKE_PASSWORD
+unset DSS_DEMO_SNOWFLAKE_PASSWORD
+```
+
+`--get-pass` takes the variable **name**, without `$`. Do not pass `"$DSS_DEMO_SNOWFLAKE_PASSWORD"`, which would expand the actual password into the command line. The exported variable can also be populated by an external provisioning script or secret manager. The tool does not prompt in this mode; a missing or empty variable stops creation and leaves the JSON unchanged. The encrypted value is saved into the selected JSON just as with `--pass`.
+
+| Mode | Password source | JSON behavior |
+|---|---|---|
+| No password option | Existing JSON value, including empty or absent | File unchanged |
+| `--pass` | Hidden interactive prompt | Save local DSS-encrypted password |
+| `--get-pass VARIABLE_NAME` | Exported environment variable; no prompt | Save local DSS-encrypted password |
+
+The two password options are mutually exclusive and require `--add-connection`. Existing connections are never modified or deleted. Variable names may appear in run logs; password values and encryption output do not.
 
 The task lists current connections to verify API access and check the name, calls `client.create_connection(...)` once if absent, and reads back its type. An existing name is an error: no modification or deletion is performed. Permission/network errors are not interpreted as a missing connection. Creation is not automatically retried, and uncertain creation/read-back errors require inspecting DSS first. Successful creation does not test connectivity to Snowflake.
 
