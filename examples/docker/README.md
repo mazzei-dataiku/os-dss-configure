@@ -1,0 +1,67 @@
+# Build DSS base images
+
+Examples live here. Copy definitions to `definitions/docker/` (entirely Git-ignored). Run builds as the non-root DSS Linux account with Docker access; no DSS API key, sudo, or systemctl operation is used. DSS itself need not be running.
+
+From the toolkit root:
+
+```bash
+python3 setup_config.py  # Review/add the common docker settings first.
+mkdir -p definitions/docker
+cp -n examples/docker/example-exec-python.json definitions/docker/exec-base-python.json
+cp -n examples/docker/example-exec-r.json definitions/docker/exec-base-r.json
+# Edit the tags/options in your copies.
+python3 dss_configure.py --build-base-image exec-base-python
+python3 dss_configure.py --build-base-image exec-base-r
+```
+
+These definitions both use DSS type `container-exec`, with distinct tags and explicit R options:
+
+| Example | DSS type | R | Source |
+|---|---|---|---|
+| `example-exec-python.json` | `container-exec` | Excluded | Explicit `build` |
+| `example-exec-r.json` | `container-exec` | Included | Common config default |
+| `example-exec-cdn.json` | `container-exec` | Included | Explicit `cdn` |
+| `example-cde.json` | `cde` | Included | Common config default |
+| `example-api.json` | `api-deployer` | Included | Common config default |
+| `example-spark.json` | `spark` | Included | Common config default |
+
+For example, to use the Dataiku CDN archive:
+
+```bash
+cp -n examples/docker/example-exec-cdn.json definitions/docker/exec-base-cdn.json
+python3 dss_configure.py --build-base-image exec-base-cdn
+```
+
+`source: build` passes `--mode build` to DSS. DSS builds its base using the stock distribution image from the container registry (for example the AlmaLinux stock base selected by `--distrib almalinux9`). The toolkit does not load a Dataiku archive in this mode.
+
+`source: cdn` downloads the official Dataiku prebuilt archive matching the installed DSS version, distribution, and configured archive variant, validates its Docker-save metadata, then runs `docker load` and DSS with `--mode use`. There is no fallback to another DSS release, variant, source, or architecture. This mode uses a prebuilt Dataiku base instead of building that base from stock AlmaLinux. Archive variants currently supported by this helper contain R, such as `r4-py3.12`; no-R definitions must use `build`. An R-containing upstream image is not claimed to become R-free by passing `--without-r`.
+
+Common `config.json` settings:
+
+```json
+"docker": {
+  "distribution": "almalinux9",
+  "builder": "DOCKER",
+  "source": "build",
+  "archive_variant": "r4-py3.12",
+  "download_dir": null,
+  "build_timeout": 7200,
+  "download_timeout": 120
+}
+```
+
+- `distribution`, `builder`, `source`, and `archive_variant` can be overridden in a named JSON definition. Only builder `DOCKER` is supported initially. The explicit build source in the no-R example continues to work if your global default is CDN.
+- `download_dir: null` uses `${data_dir}/local/dss_configure/docker/downloads`. A custom value must be an absolute directory owned by the DSS account and not writable by others. Downloads use HTTPS with certificate verification. An optional existing `ca_bundle` override applies to CDN trust too.
+- `build_timeout` bounds each build/load client process; `download_timeout` is the download socket timeout, not a total transfer deadline. Local client termination does not guarantee Docker daemon-side work was cancelled. Inspect Docker after a timeout/interruption before retrying.
+
+Every definition requires `type`, `with_r`, and `tag`. Only supported typed overrides are accepted; there is no arbitrary shell command or extra-arguments field. Tags expand `${dss_version}` from `dss-version.json` and `${install_id}` from `install.ini`; no shell or environment expansion is performed. Keep those placeholders in the tag portion, not an uppercase repository name. Tags must be distinct across your definitions. Existing `local/<name>` paths remain supported by the shared selector resolver, but new files go directly under `definitions/docker/`.
+
+The helper checks the installed DSS `build-base-image --help` for the requested flags, verifies a Linux Docker server, and rejects Podman. It validates archive version/tag metadata and CPU architecture **before** loading, then verifies the loaded image references and the final requested image tag/ID/architecture. Downloads go to a private temporary file and are promoted to cache only after validation. Cached archives are revalidated before reuse and retained; a corrupt existing cache file is left untouched and reported. SHA-256 is logged as a local content fingerprint, not a vendor signature/checksum guarantee. No archive files or layers are extracted into the host filesystem.
+
+Builds for one DSS data directory are serialized, and shared-cache downloads/loads are locked. Repeating a build is explicit and may reuse Docker's build cache; the helper does not assume that an existing tag means the requested definition was previously built. The selected output tag can be updated by a successful build; unrelated images/containers are not removed. A failed build may leave intermediate Docker artifacts; there is no rollback or cleanup.
+
+Run logs record commands, stages, exit codes, archive identity, and verified image results. Raw build output is captured only in a private transient file and discarded because registry/package logs may contain credentials. Failures get fixed diagnostic hints; use the logged command interactively for detailed troubleshooting if needed. Builds can take considerably longer than ordinary API tasks.
+
+**No Docker prune, container/image removal, registry login/push, or DSS configuration changes are performed.** New custom tags must later be selected by the relevant DSS image build configuration. Base images need rebuilding after DSS upgrades; versioned tags help keep releases separate. No real Docker build, archive download/load, or DSS operation was executed during development.
+
+References: [Dataiku image setup](https://doc.dataiku.com/dss/latest/containers/setup-k8s.html), [image customization](https://doc.dataiku.com/dss/latest/containers/custom-base-images.html), [image build configuration concepts](https://doc.dataiku.com/dss/latest/containers/concepts.html).

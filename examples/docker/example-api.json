@@ -1,0 +1,5 @@
+{
+  "type": "api-deployer",
+  "with_r": true,
+  "tag": "customer-api:dss-${dss_version}-${install_id}"
+}

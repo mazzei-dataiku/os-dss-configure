@@ -1,0 +1,6 @@
+{
+  "type": "container-exec",
+  "with_r": false,
+  "source": "build",
+  "tag": "customer-exec-python:dss-${dss_version}-${install_id}"
+}

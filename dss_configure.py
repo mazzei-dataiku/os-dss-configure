@@ -13,6 +13,7 @@ from lib.config import ConfigureError, load_config
 from tasks.mus import configure_mus
 from tasks.cgroups import configure_cgroups, definition_path as cgroups_definition_path
 from lib.runlog import RunLog, error_summary
+from tasks.docker import build_base_image, load_image
 from tasks.plugins import install_plugins, load_install_list
 from tasks.clusters import register_and_attach, load_cluster, attach_cluster
 from tasks.connections import add_connection, load_connection, connection_path
@@ -30,6 +31,8 @@ def build_parser():
                          help="Register from definitions/clusters/DEFINITION.json, then try attachment once; attach failures warn.")
     actions.add_argument("--attach-cluster", metavar="CLUSTER_ID",
                          help="Try Start/Attach once on a registered existing-EKS definition, using its current DSS settings.")
+    actions.add_argument("--build-base-image", metavar="DEFINITION",
+                         help="Build a named definition from definitions/docker/ using registry-build or CDN-use mode; no cleanup.")
     actions.add_argument("--install-plugins", action="store_true",
                          help="Ensure plugins from definitions/plugins/install_list.json and their required code environments are installed.")
     actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
@@ -57,6 +60,10 @@ def run(args, log):
             stage = 'cluster definition loading'
             log.record('step', stage=stage, definition=args.add_cluster)
             definition = load_cluster(args.add_cluster, Path(__file__).resolve().parent / 'definitions/clusters')
+        elif args.build_base_image:
+            stage = 'Docker definition loading'
+            log.record('step', stage=stage, definition=args.build_base_image)
+            definition = load_image(args.build_base_image, Path(__file__).resolve().parent / 'definitions/docker')
         elif args.install_plugins:
             stage = 'plugin install list loading'
             log.record('step', stage=stage)
@@ -70,6 +77,13 @@ def run(args, log):
         log.record('step', stage=stage, data_dir=str(config.data_dir), interpreter=str(config.interpreter))
         runtime = bootstrap(config)
         log.record('runtime', endpoint=config.url, **runtime)
+        if args.build_base_image:
+            stage = 'Docker base image build'
+            log.record('step', stage=stage)
+            result = build_base_image(config, args.build_base_image, definition, Path(__file__).resolve().parent / 'definitions/docker', runtime, log)
+            log.record('result', result=result)
+            print(json.dumps(result, indent=2))
+            return 0
         stage = 'temporary admin key creation'
         log.record('step', stage=stage)
         with temporary_admin_key(config, on_event=log.record) as key:

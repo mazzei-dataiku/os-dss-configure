@@ -26,5 +26,14 @@
     "name": "DSS",
     "memory_limit": null
   },
-  "service_manager": "systemd"
+  "service_manager": "systemd",
+  "docker": {
+    "distribution": "almalinux9",
+    "builder": "DOCKER",
+    "source": "build",
+    "archive_variant": "r4-py3.12",
+    "download_dir": null,
+    "build_timeout": 7200,
+    "download_timeout": 120
+  }
 }

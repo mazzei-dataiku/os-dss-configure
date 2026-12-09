@@ -1,0 +1,5 @@
+{
+  "type": "cde",
+  "with_r": true,
+  "tag": "customer-cde:dss-${dss_version}-${install_id}"
+}

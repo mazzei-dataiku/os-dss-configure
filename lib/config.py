@@ -24,6 +24,7 @@ class Config:
     mus: object = None
     cgroups: object = None
     service_manager: str = "systemd"
+    docker: object = None
 
     @property
     def interpreter(self):
@@ -46,7 +47,7 @@ def config_from_dict(raw):
     """Validate configuration values without bootstrapping or contacting DSS."""
     if not isinstance(raw, dict):
         raise ConfigureError("Configuration must be a JSON object.")
-    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout", "dss_user", "service_name", "service_manager", "mus", "cgroups"}
+    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout", "dss_user", "service_name", "service_manager", "mus", "cgroups", "docker"}
     if set(raw) - allowed:
         raise ConfigureError("Configuration contains unrecognized fields.")
     def directory(key, required=False):
@@ -72,7 +73,7 @@ def config_from_dict(raw):
         raise ConfigureError("python_paths must be a list of absolute paths.")
     config = Config(directory("data_dir", True), directory("install_dir"), directory("python"),
                   port, host, raw.get("scheme", "http"), directory("ca_bundle"), tuple(paths), timeout, raw.get("dss_user"), raw.get("service_name", "dataiku"),
-                  raw.get("mus"), raw.get("cgroups"), raw.get("service_manager", "systemd"))
+                  raw.get("mus"), raw.get("cgroups"), raw.get("service_manager", "systemd"), raw.get("docker"))
     from lib.security_config import unix_name, mus_settings, cgroup_settings
     if config.dss_user is not None and not unix_name(config.dss_user):
         raise ConfigureError('dss_user must be a UNIX account name.')
@@ -84,4 +85,7 @@ def config_from_dict(raw):
         mus_settings(config)
     if config.cgroups is not None:
         cgroup_settings(config)
+    if config.docker is not None:
+        from lib.docker_config import docker_settings
+        docker_settings(config)
     return config

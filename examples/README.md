@@ -6,6 +6,7 @@ All shared examples live here. Copy a JSON example into the matching object's `d
 |---|---|
 | `config.example.json` | Run `python3 setup_config.py` from the toolkit root; it maintains the root `config.json`. |
 | `connections/example-snowflake.json` | [Connection definitions](connections/README.md) |
+| `docker/example-*.json` | [Docker builds and CDN sources](docker/README.md) |
 | `plugins/example-install-list.json` | [Plugin installation list](plugins/README.md) |
 | `clusters/example-eks.json` | [Cluster definitions](clusters/README.md) |
 | `cgroups/example-cgroups-v2.json` | [Cgroup definitions](cgroups/README.md) |

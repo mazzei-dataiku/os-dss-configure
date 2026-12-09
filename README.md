@@ -53,6 +53,9 @@ examples/                         # Tracked templates and instructions
 ├── clusters/
 │   ├── README.md
 │   └── example-eks.json
+├── docker/
+│   ├── README.md
+│   └── example-exec-python.json   # Also R/CDN/CDE/API/Spark examples
 ├── plugins/
 │   ├── README.md
 │   └── example-install-list.json
@@ -64,11 +67,13 @@ examples/                         # Tracked templates and instructions
 definitions/                      # Created locally; entirely Git-ignored
 ├── connections/my-snowflake.json
 ├── clusters/my-eks.json
+├── docker/exec-base-python.json
+├── docker/exec-base-r.json
 ├── plugins/install_list.json
 └── cgroups/cgroups-v2.json        # Optional override
 ```
 
-Copy the relevant example once, edit your definition, then select it by filename (without a directory prefix). Future pulls update examples and instructions without modifying your definitions. See [connection instructions](examples/connections/README.md), [cluster instructions](examples/clusters/README.md), [cgroup instructions](examples/cgroups/README.md), and [plugin instructions](examples/plugins/README.md).
+Copy the relevant example once, edit your definition, then select it by filename (without a directory prefix). Future pulls update examples and instructions without modifying your definitions. See [connection instructions](examples/connections/README.md), [cluster instructions](examples/clusters/README.md), [cgroup instructions](examples/cgroups/README.md), [plugin instructions](examples/plugins/README.md), and [Docker instructions](examples/docker/README.md).
 
 **Existing installations:** no user JSON is moved, rewritten, or deleted by this layout change. Older files under `definitions/<object>/local/` still work with existing `local/<name>` selectors. A bare name first checks `definitions/<object>/<name>.json`, then the older `local/` location if no direct file exists. If both exist, the direct file wins; use an explicit `local/<name>` selector to choose the older one. You can keep existing files where they are; moving them is optional. Existing Git-ignored `config.json` and runtime backups/logs are also unaffected.
 
@@ -121,6 +126,25 @@ The task lists current connections to verify API access and check the name, call
 Copy a single entry from an exported connection definition or `connections.json` into a separate JSON file. Supply `name`, `type`, and `params`; optional create fields are `usableBy`, `allowedGroups`, and `description`. Do not pass the entire name-to-definition mapping. `creationTag` is ignored as generated metadata. Other top-level settings are rejected rather than silently discarded: the public SDK creation method does not accept them, and this initial task intentionally performs no follow-up modifications. Preserve security restrictions; do not strip unsupported restrictions merely to make an export load.
 
 Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/` (Git-ignored), then select them with `--add-connection my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
+
+## Build Docker base images
+
+Named definitions under `definitions/docker/` select a DSS image type, R support, and a distinct output tag. Common defaults live in `config.json`'s `docker` section; `setup_config.py` offers the new fields after a pull.
+
+```bash
+python3 setup_config.py
+mkdir -p definitions/docker
+cp -n examples/docker/example-exec-python.json definitions/docker/exec-base-python.json
+cp -n examples/docker/example-exec-r.json definitions/docker/exec-base-r.json
+python3 dss_configure.py --build-base-image exec-base-python
+python3 dss_configure.py --build-base-image exec-base-r
+```
+
+Run as the DSS Linux account with Docker access. `source: build` invokes DSS `--mode build` using the stock distribution base from the container registry. `source: cdn` downloads and loads the matching prebuilt Dataiku archive, then invokes DSS `--mode use`. The source can be selected globally or overridden per definition. No-R examples explicitly use build mode; supported CDN archive variants already contain R.
+
+The helper discovers the installed DSS version/ID, validates flags and tags, prevents duplicate definition tags, checks Docker access, and verifies the final image. CDN downloads use HTTPS, atomic cache publication, archive version/architecture checks, and reusable private caching. It does not create API keys, stop/start DSS, push images, or run Docker cleanup. These are explicit builds; Docker can reuse cached layers. Failures may leave intermediate engine artifacts, and daemon work can continue after a client timeout.
+
+See [Docker definitions and source settings](examples/docker/README.md) for all options, CDN and Spark/API/CDE examples, tag selection, timeouts, and logging behavior. Raw build output is not persisted because it can contain credentials; commands, exit codes, safe diagnostic hints, and verified results are logged. New custom tags still need selecting in DSS image build configurations. No live Docker/DSS builds were run during development.
 
 ## Ensure plugins are installed
 
@@ -424,6 +448,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
 - `examples/`: tracked JSON examples and the default cgroups template.
 - `examples/cgroups/README.md`: cgroup template selection and optional local override instructions.
+- `tasks/docker.py`, `lib/docker_config.py`, `lib/docker_host.py`, `lib/docker_archive.py`: named local builds, validation, and CDN caching.
+- `examples/docker/README.md`: Docker build/source options and R/no-R variants.
 - `tasks/plugins.py`: store installation and required managed code-environment assignment from a local ID list.
 - `examples/plugins/README.md`: plugin list setup and execution instructions.
 - `tasks/connections.py`: create-only connection task.

@@ -65,6 +65,10 @@ def walk(example, current, ask, say, prefix=''):
             continue
         default = suggestion if value is MISSING else value
         origin = 'NEW; example' if value is MISSING else 'current'
+        if name == 'docker.source':
+            say('build uses the stock distribution registry base; cdn downloads/loads a prebuilt Dataiku base and uses it. An R-containing CDN archive cannot provide a no-R image.')
+        if name == 'docker.download_dir':
+            say('null uses data_dir/local/dss_configure/docker/downloads.')
         if name == 'mus.user_mapping':
             say('preserve keeps existing user rules; prefix puts (.*) -> auto_created_users_prefix + $1 first for all projects, shadowing later user rules.')
         if name == 'service_manager':
