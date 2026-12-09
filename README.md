@@ -190,7 +190,37 @@ runuser -u dataiku -- python3 /data/dataiku/os-dss-configure/dss_configure.py --
 Substitute your configured `data_dir`, toolkit path, and DSS account. The helper independently checks DSS status and refuses to install while it is running. Follow any site-specific Fleet Manager maintenance requirements so DSS stays stopped during setup; the toolkit does not control the agent. Do not power off the VM for these host-side commands. See [Fleet Manager instance stopping](https://knowledge.dataiku.com/latest/admin-deploying/instance-management/reference-reprovision-delete-stop-instance.html).
 
 
-**Cgroup boot provisioning on FM is not implemented by this helper.** `os/setup_cgroups.py` refuses Fleet Manager mode without modifying a standalone boot file or the FM agent. Configure persistent cgroup delegation through the FM-managed host configuration first. Once the hierarchy/controllers are available and the MUS allowed directories include it, the existing `--configure-cgroups` API command can validate delegation and apply DSS resource settings. The toolkit does not claim to establish FM persistence or manage Fleet Manager itself.
+### Cgroups setup on Fleet Manager
+
+With `service_manager` set to `fleet_manager`, `os/setup_cgroups.py` prepares the configured cgroups v2 hierarchy directly. No systemctl command is used, no boot configuration is read/written, and no FM agent settings are changed.
+
+1. Pull the toolkit and run `python3 setup_config.py` as its owner. Keep `service_manager` set to `fleet_manager`, confirm the cgroup root/name, and choose `cgroups.memory_limit` for the later API step.
+2. Complete MUS OS setup and `--configure-mus` first. Cgroups v2 requires UIF/MUS for process placement across delegation boundaries.
+3. Stop DSS as its Linux account. Run the cgroups OS helper as root while DSS remains stopped.
+4. Start DSS as its Linux account, then run `--configure-cgroups` as that account.
+
+Example from your root session, substituting your paths/account as needed:
+
+```bash
+cd /data/dataiku/os-dss-configure
+runuser -u dataiku -- /data/dataiku/dss_data/bin/dss stop
+runuser -u dataiku -- /data/dataiku/dss_data/bin/dss status
+# Proceed only when DSS is stopped.
+python3 os/setup_cgroups.py
+# Proceed only after setup succeeds.
+runuser -u dataiku -- /data/dataiku/dss_data/bin/dss start
+# Once DSS is ready:
+runuser -u dataiku -- python3 dss_configure.py --configure-cgroups
+```
+
+The root helper verifies an actual `cgroup2` mount and CPU/memory availability. It adds only missing controllers in `cgroup.subtree_control` along the parent chain, creates the configured hierarchy if absent, and delegates its directory, `cgroup.procs`, `cgroup.threads`, and `cgroup.subtree_control` to the DSS account. It does not recursively chown descendants, reset controller limits, move/kill processes, or remove other controllers. Existing empty hierarchies owned by root/the DSS account can be reused. Symlinks, unsafe permissions, another account's hierarchy, populated hierarchies, and incompatible domain layouts cause an abort. Kernel changes are not transactional; a failure may leave some controllers enabled or a newly created directory. Inspect the failure before retrying; no automatic kernel rollback occurs.
+
+The root helper requires the MUS security file and extends `additional_allowed_file_dirs` with the configured hierarchy, preserving all other policy. The API command requires MUS to be enabled, validates delegation/write access and the explicit memory budget, backs up settings, and preserves existing limits/placements as described below. OS readiness is not proof that a workload will be correctly placed: test a representative isolated workload afterward.
+
+**Startup persistence:** cgroup directories live in the kernel and do not survive a reboot. This helper prepares the current boot; it does not register a hook with Fleet Manager. Arrange for the same root command to run before DSS starts on every relevant startup/reprovisioning path. Fleet Manager's **After DSS install** setup-action stage runs before DSS starts; an optional command adapter is provided in `examples/fleet-manager/cgroups-setup-action.yml`. That adapter uses FM's built-in task runner only; the Python toolkit does not require a local Ansible installation. Register the action in the applicable FM template and ensure this checkout/config is available at its configured path. Do not run it in the After DSS is started stage. If your lifecycle path bypasses the action, rerun the helper explicitly before starting DSS. Validate action execution and ordering after reboot/reprovisioning; no FM template was modified by the toolkit.
+
+Dataiku notes that Cloud Stacks can already manage cgroups. Review existing paths and placements before changing them; the helper can reuse a compatible empty hierarchy and refuses conflicting ownership or occupied hierarchies. You do not have to replace existing FM resource policies with the sample `DSS` hierarchy. References: [Dataiku cgroups and manual preparation](https://doc.dataiku.com/dss/latest/operations/cgroups.html), [FM setup-action stages](https://doc.dataiku.com/dss/latest/installation/cloudstacks-aws/templates-actions.html), [Linux cgroups v2 delegation](https://docs.kernel.org/admin-guide/cgroup-v2.html).
+
 
 ### What MUS setup changes
 
@@ -204,7 +234,7 @@ The helper adds `dku.uif.autocreate.normalizeAndShorten=24` to `${data_dir}/conf
 
 ### What cgroups setup changes
 
-`os/setup_cgroups.py` supports unified cgroups **v2 only** and verifies CPU/memory controller availability. It updates the exact `/etc/dataiku/<installid>/dataiku-boot.conf`, preserving unrelated settings and extending existing cgroup/controller lists. It sets `DSS_CGROUP_ROOT`, adds the configured hierarchy to `DSS_CGROUPS`, and enables CPU/memory controllers through `DSS_CGROUP_CONTROLLERS`.
+For `service_manager: "systemd"`, `os/setup_cgroups.py` supports unified cgroups **v2 only** and verifies CPU/memory controller availability. It updates the exact `/etc/dataiku/<installid>/dataiku-boot.conf`, preserving unrelated settings and extending existing cgroup/controller lists. It sets `DSS_CGROUP_ROOT`, adds the configured hierarchy to `DSS_CGROUPS`, and enables CPU/memory controllers through `DSS_CGROUP_CONTROLLERS`.
 
 If `/etc/dataiku/<installid>/dataiku-boot.conf` is absent, the MUS helper can still run, but this cgroups boot helper stops with an explanatory error. The path belongs to DSS's optional boot-service installation; its absence alone does not establish how your node is managed. Older/custom services may use a different layout. Have an administrator inspect the existing unit before registering the DSS boot service with the active installation's `scripts/install/install-boot.sh`, or configure persistent delegation through the existing service. The toolkit does not invent a boot file or replace a service automatically. See [DSS boot-service setup](https://doc.dataiku.com/dss/latest/installation/custom/initial-install.html).
 
@@ -246,6 +276,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.
 - `lib/passwords.py`: hidden prompt, local DSS encryption, and atomic JSON persistence.
 - `lib/hostsetup.py`, `lib/hostfiles.py`: privileged preparation and preserving file updates.
+- `lib/cgroup_host.py`: direct cgroups-v2 preparation/delegation for Fleet Manager.
+- `examples/fleet-manager/cgroups-setup-action.yml`: optional FM pre-start command adapter.
 - `lib/security_config.py`, `lib/settings.py`: validation and isolated settings updates/backups.
 - `os/setup_mus.py`, `os/setup_cgroups.py`: explicit root entry points.
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.

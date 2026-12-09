@@ -293,14 +293,41 @@ class HostTests(unittest.TestCase):
             setup_mus(self.config, self.host, self.log)
         self.assertEqual(self.security.read_text(), self.original)
 
-    def test_fleet_manager_cgroups_does_not_create_standalone_boot_config(self):
+    def test_fleet_manager_cgroups_prepares_directly_and_preserves_security(self):
         config = replace(self.config, service_manager='fleet_manager')
         self.boot.unlink()
-        with self.assertRaisesRegex(ConfigureError, 'persistent cgroup delegation'):
-            setup_cgroups(config, self.host, self.log)
+        mountinfo = self.host.path('/proc/self/mountinfo')
+        mountinfo.parent.mkdir(parents=True)
+        mountinfo.write_text('fixture')
+        with patch('lib.cgroup_host.prepare', return_value={'changed': True, 'hierarchy': '/sys/fs/cgroup/DSS'}) as prepare:
+            result = setup_cgroups(config, self.host, self.log)
+        self.assertEqual(result['status'], 'cgroups_fm_ready')
+        prepare.assert_called_once_with(self.host.path('/sys/fs/cgroup'), 'DSS', self.owner, 'fixture')
         self.assertFalse(self.boot.exists())
-        self.assertEqual(self.security.read_text(), self.original)
-        self.assertFalse(self.commands)
+        self.assertFalse(any(args[0] == 'systemctl' for args in self.commands))
+        parser = read_ini(self.security.read_text())
+        self.assertEqual(parser['users']['allowed_user_groups'], 'legacy')
+        self.assertEqual(parser['dirs']['additional_allowed_file_dirs'], '/existing;/sys/fs/cgroup/DSS')
+        self.assertIn('no startup hook was registered', result['persistence'])
+
+    def test_fleet_manager_cgroups_requires_mus_before_kernel_changes(self):
+        self.security.unlink()
+        with patch('lib.cgroup_host.prepare') as prepare:
+            with self.assertRaises(ConfigureError):
+                setup_cgroups(replace(self.config, service_manager='fleet_manager'), self.host, self.log)
+        prepare.assert_not_called()
+
+    def test_fleet_manager_cgroups_rejects_running_dss_before_kernel_changes(self):
+        runner = self.host.runner
+        def running(args, **kwargs):
+            if args[0] == 'runuser':
+                return subprocess.CompletedProcess(args, 0, 'backend RUNNING\n', '')
+            return runner(args, **kwargs)
+        self.host.runner = running
+        with patch('lib.cgroup_host.prepare') as prepare:
+            with self.assertRaisesRegex(ConfigureError, 'still running'):
+                setup_cgroups(replace(self.config, service_manager='fleet_manager'), self.host, self.log)
+        prepare.assert_not_called()
 
     def test_mus_repeat_does_not_duplicate_allowed_groups_or_dirs(self):
         setup_mus(self.config, self.host, self.log)
@@ -435,6 +462,13 @@ class ApiTests(unittest.TestCase):
         configure_mus(client, self.config)
         self.assertEqual(client.raw['impersonation']['userRules'][0]['targetUnix'], 'dssuser_$1')
 
+    def test_cgroups_v2_requires_enabled_mus_before_api_save(self):
+        client = FakeClient({'impersonation': {'enabled': False}})
+        with self.assertRaisesRegex(ConfigureError, 'requires MUS/UIF'):
+            configure_cgroups(client, self.config, self.root / 'unused.json')
+        self.assertEqual(client.saved, 0)
+        self.assertFalse((self.root / 'local').exists())
+
     def test_cgroups_preserves_other_limits_and_settings(self):
         root = self.root / 'cgroup'
         (root / 'DSS').mkdir(parents=True)
@@ -444,7 +478,7 @@ class ApiTests(unittest.TestCase):
         (root / 'DSS/cgroup.procs').write_text('')
         meminfo = self.root / 'meminfo'
         meminfo.write_text('MemTotal: 67108864 kB\n')
-        client = FakeClient({'cgroupSettings': {'enabled': False, 'custom': 'keep',
+        client = FakeClient({'impersonation': {'enabled': True}, 'cgroupSettings': {'enabled': False, 'custom': 'keep',
                           'cgroups': [{'cgroupPathTemplate': 'DSS/workloads', 'limits': [{'key': 'cpu.max', 'value': '200000 100000'}]}]},
                           'unrelated': 123})
         definition = Path(dss_configure.__file__).parent / 'definitions/cgroups/cgroups-v2.json'

@@ -66,6 +66,8 @@ def merge_settings(current, desired):
 
 
 def configure_cgroups(client, config, definition_path, meminfo=Path('/proc/meminfo')):
+    if not client.get_general_settings().get_raw().get('impersonation', {}).get('enabled'):
+        raise ConfigureError('Cgroups v2 requires MUS/UIF to be enabled. Complete OS MUS setup and --configure-mus first.')
     values = validate_host(config, meminfo)
     try:
         text = Path(definition_path).read_text().replace('__CGROUP_NAME__', values['name']).replace('__CGROUP_ROOT__', values['root']).replace('__MEMORY_LIMIT__', values['memory_limit'])

@@ -1,0 +1,15 @@
+# Optional Fleet Manager built-in "Run Ansible tasks" setup action.
+# Stage: After DSS install (before DSS starts), NOT After DSS is started.
+# Register in the relevant FM template; this file is not installed automatically.
+# Ensure toolkit/config.json exists here and service_manager is fleet_manager.
+# Edit paths to match your host. No standalone Ansible installation is required.
+- name: Prepare DSS cgroups v2 before DSS startup
+  become: true
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - /data/dataiku/os-dss-configure/os/setup_cgroups.py
+  register: dss_configure_cgroups_result
+  changed_when: >-
+    (dss_configure_cgroups_result.stdout | from_json).changed or
+    (dss_configure_cgroups_result.stdout | from_json).mus_whitelist_changed

@@ -186,7 +186,7 @@ def setup_mus(config, host, log):
 def setup_cgroups(config, host, log):
     values = cgroup_settings(config)
     if config.service_manager == 'fleet_manager':
-        raise ConfigureError('This cgroups boot helper configures the standalone DSS boot service, not Fleet Manager. Arrange persistent cgroup delegation through your FM-managed host configuration, then use dss_configure.py --configure-cgroups after DSS starts. No boot file or FM agent settings were changed.')
+        return setup_fm_cgroups(config, host, log)
     owner, install_id, security = instance(config, host)
     boot = stopped_and_boot(config, owner, install_id, host)
     root = host.path(values['root'])
@@ -215,6 +215,27 @@ def setup_cgroups(config, host, log):
     log.record('cgroups_boot_ready', boot_config=str(boot), changed=changed, mus_whitelist_updated=updated_security is not None)
     return {'status': 'cgroups_boot_ready', 'changed': changed,
             'next': 'Start DSS explicitly to initialize its delegated cgroups, then run dss_configure.py --configure-cgroups as its service account.'}
+
+
+def setup_fm_cgroups(config, host, log):
+    from lib.cgroup_host import prepare
+    values = cgroup_settings(config)
+    owner, install_id, security = instance(config, host)
+    ensure_stopped(config, owner, host)
+    # Cgroups v2 requires MUS; validate its root-only policy before kernel writes.
+    existing = validate_security(security, config)
+    updated = patch_ini(existing, {'dirs': {'additional_allowed_file_dirs': str(Path(values['root']) / values['name'])}},
+                        union={('dirs', 'additional_allowed_file_dirs')})
+    try:
+        mountinfo = host.path('/proc/self/mountinfo').read_text()
+    except OSError:
+        raise ConfigureError('Cannot verify the cgroup2 mount; no cgroup files changed.') from None
+    result = prepare(host.path(values['root']), values['name'], owner, mountinfo)
+    whitelist_changed = write_atomic(security, updated)
+    log.record('cgroups_fm_ready', **result, mus_whitelist_changed=whitelist_changed)
+    return {'status': 'cgroups_fm_ready', **result, 'mus_whitelist_changed': whitelist_changed,
+            'persistence': 'Rerun this root helper before DSS startup after reboot. Register it in an FM After DSS install setup action; no startup hook was registered automatically.',
+            'next': 'Start DSS as its service account, then run dss_configure.py --configure-cgroups. Set cgroups.memory_limit first.'}
 
 
 def main(operation, command_path, argv=None):

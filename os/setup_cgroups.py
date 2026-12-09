@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare persistent cgroups-v2 boot settings as root; no automatic restart."""
+"""Prepare cgroups v2 as root via standalone boot settings or direct FM delegation."""
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
