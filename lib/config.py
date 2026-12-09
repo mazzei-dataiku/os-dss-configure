@@ -23,6 +23,7 @@ class Config:
     service_name: str = "dataiku"
     mus: object = None
     cgroups: object = None
+    service_manager: str = "systemd"
 
     @property
     def interpreter(self):
@@ -45,7 +46,7 @@ def config_from_dict(raw):
     """Validate configuration values without bootstrapping or contacting DSS."""
     if not isinstance(raw, dict):
         raise ConfigureError("Configuration must be a JSON object.")
-    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout", "dss_user", "service_name", "mus", "cgroups"}
+    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout", "dss_user", "service_name", "service_manager", "mus", "cgroups"}
     if set(raw) - allowed:
         raise ConfigureError("Configuration contains unrecognized fields.")
     def directory(key, required=False):
@@ -71,10 +72,12 @@ def config_from_dict(raw):
         raise ConfigureError("python_paths must be a list of absolute paths.")
     config = Config(directory("data_dir", True), directory("install_dir"), directory("python"),
                   port, host, raw.get("scheme", "http"), directory("ca_bundle"), tuple(paths), timeout, raw.get("dss_user"), raw.get("service_name", "dataiku"),
-                  raw.get("mus"), raw.get("cgroups"))
+                  raw.get("mus"), raw.get("cgroups"), raw.get("service_manager", "systemd"))
     from lib.security_config import unix_name, mus_settings, cgroup_settings
     if config.dss_user is not None and not unix_name(config.dss_user):
         raise ConfigureError('dss_user must be a UNIX account name.')
+    if config.service_manager not in ("systemd", "fleet_manager"):
+        raise ConfigureError("service_manager must be systemd or fleet_manager.")
     if not unix_name(config.service_name):
         raise ConfigureError('service_name must be a systemd unit base name.')
     if config.mus is not None:

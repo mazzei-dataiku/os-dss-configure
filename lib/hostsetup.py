@@ -68,17 +68,20 @@ def validate_security(path, config):
 
 
 def ensure_stopped(config, owner, host, require_service=False):
-    result = host.command(['systemctl', 'is-active', config.service_name], config.command_timeout, allowed=(0, 3, 4))
-    inactive = result.returncode == 3 and result.stdout.strip() in ('inactive', 'failed')
-    missing = result.returncode == 4 and result.stdout.strip() in ('unknown', 'inactive')
-    if not inactive and not (missing and not require_service):
-        raise ConfigureError('Stop the configured DSS service first and confirm its unit exists when using boot setup. Setup never stops or restarts DSS automatically.')
+    if config.service_manager == 'systemd':
+        result = host.command(['systemctl', 'is-active', config.service_name], config.command_timeout, allowed=(0, 3, 4))
+        inactive = result.returncode == 3 and result.stdout.strip() in ('inactive', 'failed')
+        missing = result.returncode == 4 and result.stdout.strip() in ('unknown', 'inactive')
+        if not inactive and not (missing and not require_service):
+            raise ConfigureError('Stop the configured DSS service first and confirm its unit exists when using boot setup. Setup never stops or restarts DSS automatically.')
+    elif config.service_manager != 'fleet_manager':
+        raise ConfigureError('Unsupported service_manager; use systemd or fleet_manager.')
     status = host.command(['runuser', '-u', owner.pw_name, '--', str(config.data_dir / 'bin/dss'), 'status'],
                           config.command_timeout, allowed=(0, 1, 3))
     output = status.stdout
     for line in output.splitlines():
         if re.search(r'\brunning\b', line, re.I) and not re.search(r'\bnot\s+running\b', line, re.I):
-            raise ConfigureError('DSS processes are still running; stop this instance before OS setup.')
+            raise ConfigureError('DSS processes are still running; stop DSS using your Fleet Manager maintenance procedure before OS setup. The toolkit does not control dataiku-fm-agent.service.' if config.service_manager == 'fleet_manager' else 'DSS processes are still running; stop this instance before OS setup.')
     if not re.search(r'\bnot\s+running\b|\bstopped\b|\bexited\b', output, re.I):
         raise ConfigureError('Could not verify DSS is stopped from its process status; no host settings changed.')
 
@@ -180,6 +183,8 @@ def setup_mus(config, host, log):
 
 def setup_cgroups(config, host, log):
     values = cgroup_settings(config)
+    if config.service_manager == 'fleet_manager':
+        raise ConfigureError('This cgroups boot helper configures the standalone DSS boot service, not Fleet Manager. Arrange persistent cgroup delegation through your FM-managed host configuration, then use dss_configure.py --configure-cgroups after DSS starts. No boot file or FM agent settings were changed.')
     owner, install_id, security = instance(config, host)
     boot = stopped_and_boot(config, owner, install_id, host)
     root = host.path(values['root'])
@@ -242,7 +247,7 @@ def main(operation, command_path, argv=None):
         log = RunLog(base / install_id, argv, command_path=str(command_path))
         host.log = log
         print('Run log: ' + str(log.path), file=sys.stderr)
-        log.record('target', install_id=install_id, data_dir=str(config.data_dir), dss_user=owner.pw_name)
+        log.record('target', install_id=install_id, data_dir=str(config.data_dir), dss_user=owner.pw_name, service_manager=config.service_manager)
         result = setup_mus(config, host, log) if operation == 'MUS' else setup_cgroups(config, host, log)
         log.record('result', result=result)
         print(json.dumps(result, indent=2))

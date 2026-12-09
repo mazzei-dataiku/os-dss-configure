@@ -65,6 +65,8 @@ def walk(example, current, ask, say, prefix=''):
             continue
         default = suggestion if value is MISSING else value
         origin = 'NEW; example' if value is MISSING else 'current'
+        if name == 'service_manager':
+            say('Use systemd for standalone DSS, or fleet_manager to leave lifecycle management to FM (no systemctl checks).')
         if name == 'cgroups.memory_limit':
             say('Choose a workload memory budget (e.g. 10g); null leaves it unset and blocks cgroups API configuration.')
         while True:

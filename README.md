@@ -109,6 +109,7 @@ Keep your current paths, endpoint, and port. Add the following sections from `co
 {
   "dss_user": "dataiku",
   "service_name": "dataiku",
+  "service_manager": "systemd",
   "mus": {
     "allowed_user_groups": ["dss_users"],
     "auto_create_users": true,
@@ -127,13 +128,13 @@ Keep your current paths, endpoint, and port. Add the following sections from `co
 }
 ```
 
-Set `dss_user` to the non-root Linux owner of `data_dir`. When omitted, the account is discovered from ownership. `service_name` is the systemd unit base name, normally `dataiku`. Installation ID, security-file path, and `dss_datadir` are discovered; do not hardcode them. Review all MUS values for your identity model before running setup.
+Set `dss_user` to the non-root Linux owner of `data_dir`. When omitted, the account is discovered from ownership. `service_manager` selects `systemd` (default) or `fleet_manager`. `service_name` is the standalone systemd unit base name, normally `dataiku`; it is ignored by the lifecycle check in Fleet Manager mode. Installation ID, security-file path, and `dss_datadir` are discovered; do not hardcode them. Review all MUS values for your identity model before running setup.
 
 **Choose `cgroups.memory_limit` before API configuration.** For example, `"10g"` is valid syntax, not a universal recommendation. The template intentionally uses `null` to force an explicit decision. The task rejects unlimited/zero/negative values and budgets at or above physical memory, but does not determine how much memory your workloads, DSS JVMs, and OS require. Kernel placement/resource-limit enforcement still needs a representative workload test.
 
 ### Maintenance workflow
 
-From the toolkit directory on the Linux DSS host, during a maintenance window:
+For standalone DSS (`service_manager: "systemd"`), run from the toolkit directory on the Linux DSS host during a maintenance window:
 
 ```bash
 git pull
@@ -168,6 +169,14 @@ python3 dss_configure.py --configure-cgroups
 A direct root login can run the same OS commands without `su` or `sudo`. The toolkit does not require passwordless sudo, prompt for privilege-elevation passwords, or alter sudoers. A sudo failure happens before Python starts, so the helper cannot intercept it. If neither sudo nor a root session is available, a system administrator must perform the OS steps. Stop the workflow on any helper error and inspect its log before starting DSS or applying API settings.
 
 Substitute your configured service name in the manual systemctl commands. Both helpers require an installed DSS node and a verified stopped DSS process status; an active configured service blocks setup. MUS does not require the DSS boot configuration or a registered systemd unit. The cgroups boot helper additionally requires the correct instance-specific boot file and an inactive registered service. The helpers reject mismatched data directories/accounts. Helpers never install DSS, start user workloads, or start/restart services. Existing API/connection commands remain unchanged. Help does not create logs.
+
+### Fleet Manager environments
+
+Set `"service_manager": "fleet_manager"` in `config.json`, or select it when running `python3 setup_config.py` after pulling updates. In this mode MUS setup skips **all systemctl calls** and does not require `/etc/dataiku/<installid>/dataiku-boot.conf`. Do not set `service_name` to `dataiku-fm-agent`: the agent and DSS are different processes, and agent status does not establish whether DSS is stopped. The toolkit never stops, starts, disables, or rewrites `dataiku-fm-agent.service`.
+
+Use your Fleet Manager maintenance procedure to stop **DSS while leaving the host available for administration**, then run `python3 os/setup_mus.py` as root. The helper still executes `${data_dir}/bin/dss status` as the DSS account and refuses to install while DSS is running. Arrange maintenance so the manager does not restart DSS during setup. Start DSS through the same management procedure afterward, then run `python3 dss_configure.py --configure-mus` as the DSS account. The Fleet Manager action to **stop an instance** can power off the underlying VM; that is not a way to leave the host accessible for these commands. See [Fleet Manager instance stopping](https://knowledge.dataiku.com/latest/admin-deploying/instance-management/reference-reprovision-delete-stop-instance.html).
+
+**Cgroup boot provisioning on FM is not implemented by this helper.** `os/setup_cgroups.py` refuses Fleet Manager mode without modifying a standalone boot file or the FM agent. Configure persistent cgroup delegation through the FM-managed host configuration first. Once the hierarchy/controllers are available and the MUS allowed directories include it, the existing `--configure-cgroups` API command can validate delegation and apply DSS resource settings. The toolkit does not claim to establish FM persistence or manage Fleet Manager itself.
 
 ### What MUS setup changes
 

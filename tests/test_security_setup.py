@@ -1,4 +1,5 @@
 """Host-file simulations and fake SDK tests; never execute privileged commands."""
+from dataclasses import replace
 from copy import deepcopy
 import io
 from contextlib import redirect_stderr
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from lib.config import Config, ConfigureError, load_config
+from lib.config import Config, ConfigureError, load_config, config_from_dict
 from lib.hostfiles import patch_ini, read_ini, regular_file, shell_values, write_atomic
 from lib.hostsetup import Host, setup_mus, setup_cgroups, main as host_main
 from lib.security_config import mus_settings, cgroup_settings
@@ -104,6 +105,12 @@ class FileTests(unittest.TestCase):
             cgroup_settings(Config(Path('/data/dss'), cgroups={}), require_limit=True)
         with self.assertRaises(ConfigureError):
             cgroup_settings(Config(Path('/data/dss'), cgroups={'name': '../other'}))
+
+    def test_service_manager_validation_and_backward_compatibility(self):
+        self.assertEqual(config_from_dict({'data_dir': '/data/dss'}).service_manager, 'systemd')
+        self.assertEqual(config_from_dict({'data_dir': '/data/dss', 'service_manager': 'fleet_manager'}).service_manager, 'fleet_manager')
+        with self.assertRaises(ConfigureError):
+            config_from_dict({'data_dir': '/data/dss', 'service_manager': 'unknown'})
 
     def test_old_config_remains_valid_and_template_loads(self):
         with tempfile.TemporaryDirectory() as root:
@@ -222,6 +229,41 @@ class HostTests(unittest.TestCase):
             setup_cgroups(self.config, self.host, self.log)
         self.assertFalse(self.boot.exists())
         self.assertEqual(self.security.read_text(), self.original)
+
+    def test_fleet_manager_mus_skips_systemctl_and_boot_file(self):
+        self.boot.unlink()
+        config = replace(self.config, service_manager='fleet_manager')
+        runner = self.host.runner
+        def fm_runner(args, **kwargs):
+            if args[0] == 'systemctl':
+                self.fail('Fleet Manager mode must not invoke systemctl')
+            return runner(args, **kwargs)
+        self.host.runner = fm_runner
+        self.assertEqual(setup_mus(config, self.host, self.log)['status'], 'mus_os_ready')
+        self.assertTrue(any(args[0] == 'runuser' for args in self.commands))
+        self.assertFalse(self.boot.exists())
+
+    def test_fleet_manager_still_rejects_running_dss(self):
+        config = replace(self.config, service_manager='fleet_manager')
+        runner = self.host.runner
+        def running(args, **kwargs):
+            if args[0] == 'runuser':
+                return subprocess.CompletedProcess(args, 0, 'backend RUNNING pid 123\n', '')
+            return runner(args, **kwargs)
+        self.host.runner = running
+        with self.assertRaisesRegex(ConfigureError, 'Fleet Manager maintenance'):
+            setup_mus(config, self.host, self.log)
+        self.assertEqual(self.security.read_text(), self.original)
+        self.assertFalse(any('install-impersonation' in args or args[0] == 'systemctl' for args in self.commands))
+
+    def test_fleet_manager_cgroups_does_not_create_standalone_boot_config(self):
+        config = replace(self.config, service_manager='fleet_manager')
+        self.boot.unlink()
+        with self.assertRaisesRegex(ConfigureError, 'persistent cgroup delegation'):
+            setup_cgroups(config, self.host, self.log)
+        self.assertFalse(self.boot.exists())
+        self.assertEqual(self.security.read_text(), self.original)
+        self.assertFalse(self.commands)
 
     def test_mus_repeat_does_not_duplicate_allowed_groups_or_dirs(self):
         setup_mus(self.config, self.host, self.log)

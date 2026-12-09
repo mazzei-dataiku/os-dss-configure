@@ -24,5 +24,6 @@
     "root": "/sys/fs/cgroup",
     "name": "DSS",
     "memory_limit": null
-  }
+  },
+  "service_manager": "systemd"
 }
