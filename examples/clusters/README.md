@@ -21,19 +21,19 @@ Edit these JSON values:
 | `params.config.clusterId` | Name of the existing AWS EKS cluster. |
 | `params.config.connectionInfo.inlinedConfig.region` | AWS region containing that cluster. |
 
-Keep `type` as `pycluster_eks-clusters_attach-eks-cluster` and `architecture` as `KUBERNETES`. DSS must be running and the EKS plugin installed. This command registers a DSS attachment definition; it does not create an AWS cluster or call Start/Attach. Existing definitions are not modified or deleted.
+Keep `type` as `pycluster_eks-clusters_attach-eks-cluster` and `architecture` as `KUBERNETES`. DSS must be running and the EKS plugin installed. This command registers a DSS attachment definition and then tries Start/Attach once. It does not create a new AWS cluster. If attachment fails or remains uncertain, registration stays successful and a diagnostic warning is logged/printed; correct the definition in the GUI if needed. Existing definitions are refused without modification, deletion, or an automatic attach attempt.
 
 The filename selects your JSON; it is separate from the DSS display name and AWS cluster name. A `.json` suffix on the command's selector is optional. Local files survive pulls. Edit your local copy rather than the tracked example. Existing files under the old `definitions/clusters/local/` folder are preserved and still work with `--add-cluster local/<name>`; a bare name also finds them when no direct definition exists. No automatic migration is performed.
 
 Do not paste a full running cluster export here. Generated state, certificates, kubeconfig paths, access controls, and runtime metadata are not supported create fields. Keep credentials out of tracked examples. See the [main README](../../README.md) for validation and failure handling.
 
-## Explicit Start/Attach attempt
+## Retry after GUI corrections
 
-After registration, use the returned **DSS cluster_id**, not this definition's filename:
+No second command is needed for a newly registered definition: `--add-cluster` already tries attachment. For an existing definition or a later retry, use the returned **DSS cluster_id**, not this definition's filename:
 
 ```bash
 # Replace with the cluster_id returned during registration.
 python3 dss_configure.py --attach-cluster dss-configure-demo-eks
 ```
 
-This uses the current GUI settings, checks the attachment type/state, and makes at most one Start/Attach request. Registration alone still never starts a cluster. RUNNING clusters are skipped; transitioning clusters are left alone. Failures/in-progress or uncertain results warn in the run log and return nonzero after temporary-key cleanup. The command does not delete or rewrite the definition, retry, stop/detach, or submit workloads. Correct the existing definition in Administration > Clusters and inspect its operation state before explicitly retrying the same ID. Known failure patterns produce diagnostic hints without logging arbitrary provider bodies or credentials. See the [main README](../../README.md) for request timeouts and outcome handling.
+This uses the current GUI settings, checks the attachment type/state, and makes at most one Start/Attach request. The same guarded attempt runs automatically after successful registration. RUNNING clusters are skipped; transitioning clusters are left alone. Failures/in-progress or uncertain results warn in the run log. For `--add-cluster`, registration remains successful (exit zero) despite attachment warnings. A standalone `--attach-cluster` warning returns nonzero. Registration errors and key-cleanup failures still return nonzero. The command does not delete or rewrite the definition, retry, stop/detach, or submit workloads. Correct the existing definition in Administration > Clusters and inspect its operation state before explicitly retrying the same ID. Known failure patterns produce diagnostic hints without logging arbitrary provider bodies or credentials. See the [main README](../../README.md) for request timeouts and outcome handling.

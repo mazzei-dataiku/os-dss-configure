@@ -127,3 +127,28 @@ def attach_cluster(client, cluster_id, log, timeout=60):
         log.failure(error, 'cluster attachment ' + stage)
         uncertain = attempted and (stage == 'verification' or diagnostic['code'] in ('timeout', 'network_connection', 'unclassified_error') or diagnostic.get('http_status', 0) >= 500)
         return warning('attach_uncertain' if uncertain else 'attach_failed' if attempted else 'attach_not_attempted', **diagnostic)
+
+
+def register_and_attach(client, body, log, timeout=60):
+    """Successful registration survives attachment warnings and GUI corrections."""
+    result = add_cluster(client, body)
+    log.record('cluster_registered', **result)
+    try:
+        attachment = attach_cluster(client, result['cluster_id'], log, timeout=timeout)
+    except Exception as error:
+        from lib.cluster_diagnostics import diagnose
+        diagnostic = ({'code': 'attachment_preparation_failed', 'reason': str(error), 'error_type': type(error).__name__}
+                      if isinstance(error, ConfigureError) else diagnose(error))
+        log.failure(error, 'attachment after cluster registration')
+        attachment = {'status': 'attach_not_attempted' if isinstance(error, ConfigureError) else 'attach_uncertain',
+                      'cluster_id': result['cluster_id'],
+                      'start_attach_performed': False if isinstance(error, ConfigureError) else None,
+                      'warning': diagnostic,
+                      'next': 'Registration succeeded. Inspect Administration > Clusters and the operation state. Correct settings in the GUI if needed, then retry --attach-cluster with the registered DSS ID.'}
+        log.record('cluster_attach_warning', stage='attachment after registration', **attachment)
+    result['start_attach_performed'] = attachment['start_attach_performed']
+    result['attachment'] = attachment
+    if 'warning' in attachment:
+        result['warning'] = attachment['warning']
+        result['next'] = attachment['next']
+    return result

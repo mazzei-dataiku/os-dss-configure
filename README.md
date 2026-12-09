@@ -120,7 +120,7 @@ Encrypted passwords are specific to the DSS instance that encrypted them. For an
 
 ## Register an existing EKS cluster from JSON
 
-The EKS plugin must already be installed. `--add-cluster` creates a DSS cluster definition through the Python API; it does not install/update the plugin, provision AWS infrastructure, call Start/Attach, choose a default execution cluster, or configure Spark/container runtimes. Run while DSS is available, as the DSS service account.
+The EKS plugin must already be installed. `--add-cluster` creates a DSS cluster definition through the Python API and then tries Start/Attach once. It does not install/update the plugin, provision a new AWS cluster, choose a default execution cluster, or configure Spark/container runtimes. Run while DSS is available, as the DSS service account.
 
 Use a private local definition to keep customer settings out of Git and avoid conflicts after pulls:
 
@@ -152,21 +152,21 @@ A `.json` suffix is optional. The filename selects the definition; its `name` is
 
 The top-level fields are limited to `name`, `type`, `architecture`, and `params`. This first implementation supports only the EKS attachment type and explicitly requires `KUBERNETES`. The plugin parameters follow the reference playbook; they remain provider-specific and need validation against your installed plugin version. Existing provider presets may be represented in `params`; the helper checks the AWS cluster name and the region for INLINE definitions, rather than inventing preset fields. When reusing an export, take only these create fields; generated IDs, runtime state, and other metadata are rejected. This task does not prompt for or encrypt AWS credentials. Keep credentials out of tracked definitions and use the intended AWS identity/preset when explicitly attempting attachment.
 
-Before creation, successful plugin/cluster list calls verify API access, confirm the plugin exists, and check the requested DSS name against existing names/IDs. An existing definition is refused, without modification or deletion. Authentication/network failures are not treated as absence. Creation calls `client.create_cluster(...)` once with an explicit Kubernetes architecture. Read-back uses the returned handle and checks that saved settings contain the requested values. Only a small registration summary is printed/logged; the JSON body and provider credentials are not dumped. `start_attach_performed` is always `false`.
+Before creation, successful plugin/cluster list calls verify API access, confirm the plugin exists, and check the requested DSS name against existing names/IDs. An existing definition is refused, without modification or deletion. Authentication/network failures are not treated as absence. Creation calls `client.create_cluster(...)` once with an explicit Kubernetes architecture. Read-back uses the returned handle and checks that saved settings contain the requested values. After successful read-back, the command tries the guarded Start/Attach operation below, using the returned DSS identifier. The result keeps `status: registered` and includes an `attachment` result (`attached`, `already_running`, or a warning outcome). `start_attach_performed` reports whether a request was attempted; an unexpected uncertain outcome may report null. The JSON body and provider credentials are not dumped.
 
-A timeout or failed/mismatched read-back may leave a created definition. Inspect Administration > Clusters before retrying; no automatic retry or rollback occurs. The standard temporary admin key is deleted on completion/failure. A successful registration does not verify AWS credentials, EKS reachability, Kubernetes permissions, or workload execution. No live DSS/AWS calls were made during development.
+A timeout or failed/mismatched read-back may leave a created definition. Inspect Administration > Clusters before retrying; no automatic retry or rollback occurs. The standard temporary admin key is deleted on completion/failure. Successful registration alone does not prove attachment or workload readiness. Check `attachment.status`; only a RUNNING status is reported as attached, and a representative workload test remains separate. No live DSS/AWS calls were made during development.
 
 API references: [cluster creation](https://developer.dataiku.com/latest/api-reference/python/client.html#dataikuapi.DSSClient.create_cluster), [managed cluster workflow](https://doc.dataiku.com/dss/latest/containers/managed-k8s-clusters.html).
 
-## Try Start/Attach on a registered EKS definition
+## Start/Attach outcomes and later retries
 
-After registration, use the exact DSS `cluster_id` returned by `--add-cluster`:
+`--add-cluster` automatically tries attachment after registration. If you already have a definition or corrected it in the GUI after a warning, use the exact registered DSS `cluster_id` for an explicit retry:
 
 ```bash
 python3 dss_configure.py --attach-cluster dss-configure-demo-eks
 ```
 
-Substitute your registered ID. This is a separate explicit action; `--add-cluster` remains registration-only. The attach command reads the current settings from DSS, so corrections made under Administration > Clusters are respected. It does not reload or save your local definition JSON.
+Substitute your registered ID. The explicit retry uses the same guarded logic as automatic attachment after registration. The attach command reads the current settings from DSS, so corrections made under Administration > Clusters are respected. It does not reload or save your local definition JSON.
 
 The command checks that the registered object has the existing-EKS attachment type and Kubernetes architecture. EKS creation types/manual/other provider clusters are refused. A RUNNING cluster returns `already_running` without sending another start request. Only state NONE permits a start request; STARTING, STOPPING, or unrecognized states produce a warning without one. It calls the SDK's `cluster.start()` once, then reads status once. Only RUNNING is reported as `attached`; a STARTING response is `attach_in_progress`, not confirmed success. No automatic retries, polling, stop/detach, deletion, parameter rewrite, default-cluster selection, or workload submission occurs.
 
@@ -174,7 +174,7 @@ Each SDK HTTP connect/read is bounded by `config.json`'s `command_timeout` (defa
 
 Warnings are printed and recorded as `cluster_attach_warning` with the stage, exception type/HTTP status when available, and a diagnostic category/reason. Recognized patterns distinguish missing/expired/invalid AWS credentials, AWS permission failures, EKS cluster lookup failures, Kubernetes authentication, TLS/DNS/network issues, missing local tools, and configuration rejection. Reasons are fixed explanations derived from known patterns; arbitrary provider error text, response bodies, kubeconfigs, headers, URLs, commands, and credentials are not persisted. For unclassified failures, inspect DSS's cluster operation details for the precise provider message. Stack frames still identify the failing code location.
 
-A warning returns a nonzero exit status **after key cleanup**, including an in-progress/uncertain operation. The registered definition remains available for GUI correction. Check Administration > Clusters, wait for any ongoing operation to finish, correct the settings if needed, then explicitly rerun `--attach-cluster` with the same ID. No live DSS/AWS attachment was performed during development; validate against a development cluster before customer rollout.
+**For `--add-cluster`, attachment warnings do not fail a successful registration:** the command prints/logs the warning and returns zero after key cleanup. In-progress and uncertain attachment outcomes are not reported as attached. Registration/read-back failures or key-cleanup failures still return nonzero. **For the standalone `--attach-cluster` retry, warnings return nonzero** after key cleanup, including in-progress/uncertain results. The registered definition remains available for GUI correction. Check Administration > Clusters, wait for any ongoing operation to finish, correct the settings if needed, then explicitly rerun `--attach-cluster` with the same ID. No live DSS/AWS attachment was performed during development; validate against a development cluster before customer rollout.
 
 API reference: [DSS cluster start/status methods](https://developer.dataiku.com/latest/api-reference/python/other-administration.html#dataikuapi.dss.admin.DSSCluster).
 
