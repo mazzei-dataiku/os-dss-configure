@@ -4,7 +4,19 @@ A small Python CLI for local DSS administration. Runs as the Linux owner of the 
 
 ## Configure
 
-Edit the local `config.json` (ignored by Git). `config.example.json` is the tracked template. On another machine, copy the template to `config.json` first.
+Run the interactive helper after cloning or pulling updates:
+
+```bash
+git pull
+python3 setup_config.py
+python3 dss_configure.py --test
+```
+
+`setup_config.py` walks every field in the tracked `config.example.json`, including nested MUS/cgroup settings. Enter keeps your current value; missing fields are marked **NEW** and offer the example suggestion. Type a replacement value to change it. Booleans accept `yes`/`no`, lists use JSON arrays (such as `["dss_users"]`), and `null` leaves optional values unset. The memory budget must be chosen before cgroups API configuration.
+
+The helper creates `config.json` when missing, preserves existing fields outside the template, validates the result, and asks before saving. Invalid JSON is left untouched. Declining or cancelling leaves the original file unchanged. Changed files are saved atomically with `0600` permissions and a private `config.json.backup-<id>` recovery copy. Both config and recovery copies are Git-ignored. Unchanged configurations are not rewritten. It uses standard Python, needs no DSS connection or API key, and reads/writes files beside the script regardless of the current directory. Run it as the account that owns your toolkit configuration.
+
+You can also edit the local `config.json` directly. `config.example.json` is the tracked template.
 
 | Setting | Meaning |
 |---|---|
@@ -125,7 +137,7 @@ From the toolkit directory on the Linux DSS host, during a maintenance window:
 
 ```bash
 git pull
-# Edit config.json as described above, preserving your working port (e.g. 10000).
+python3 setup_config.py  # Review settings; preserve your working port (e.g. 10000).
 sudo systemctl stop dataiku
 sudo python3 os/setup_mus.py
 sudo python3 os/setup_cgroups.py
@@ -184,6 +196,7 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 
 ## Layout
 
+- `setup_config.py`: interactive local configuration creation and updates.
 - `dss_configure.py`: argument handling and task lifecycle.
 - `bootstrap.py`: DSS discovery, interpreter selection, and import paths.
 - `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.

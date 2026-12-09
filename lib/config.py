@@ -38,6 +38,11 @@ def load_config(path):
         raw = json.loads(Path(path).read_text())
     except (OSError, ValueError):
         raise ConfigureError("Cannot read configuration JSON. Copy config.example.json to config.json and edit it.") from None
+    return config_from_dict(raw)
+
+
+def config_from_dict(raw):
+    """Validate configuration values without bootstrapping or contacting DSS."""
     if not isinstance(raw, dict):
         raise ConfigureError("Configuration must be a JSON object.")
     allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout", "dss_user", "service_name", "mus", "cgroups"}
