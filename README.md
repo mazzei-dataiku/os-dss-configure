@@ -174,7 +174,21 @@ Substitute your configured service name in the manual systemctl commands. Both h
 
 Set `"service_manager": "fleet_manager"` in `config.json`, or select it when running `python3 setup_config.py` after pulling updates. In this mode MUS setup skips **all systemctl calls** and does not require `/etc/dataiku/<installid>/dataiku-boot.conf`. Do not set `service_name` to `dataiku-fm-agent`: the agent and DSS are different processes, and agent status does not establish whether DSS is stopped. The toolkit never stops, starts, disables, or rewrites `dataiku-fm-agent.service`.
 
-Use your Fleet Manager maintenance procedure to stop **DSS while leaving the host available for administration**, then run `python3 os/setup_mus.py` as root. The helper still executes `${data_dir}/bin/dss status` as the DSS account and refuses to install while DSS is running. Arrange maintenance so the manager does not restart DSS during setup. Start DSS through the same management procedure afterward, then run `python3 dss_configure.py --configure-mus` as the DSS account. The Fleet Manager action to **stop an instance** can power off the underlying VM; that is not a way to leave the host accessible for these commands. See [Fleet Manager instance stopping](https://knowledge.dataiku.com/latest/admin-deploying/instance-management/reference-reprovision-delete-stop-instance.html).
+Stopping `dataiku-fm-agent.service` does **not** stop DSS. For direct DSS maintenance, run `${data_dir}/bin/dss stop` as the DSS Linux account and verify its status. For your example paths/account, these commands run from a root session:
+
+```bash
+cd /data/dataiku/os-dss-configure
+runuser -u dataiku -- /data/dataiku/dss_data/bin/dss stop
+runuser -u dataiku -- /data/dataiku/dss_data/bin/dss status
+# Proceed only after status confirms DSS is stopped.
+python3 os/setup_mus.py
+# Proceed only after setup succeeds.
+runuser -u dataiku -- /data/dataiku/dss_data/bin/dss start
+runuser -u dataiku -- python3 /data/dataiku/os-dss-configure/dss_configure.py --configure-mus
+```
+
+Substitute your configured `data_dir`, toolkit path, and DSS account. The helper independently checks DSS status and refuses to install while it is running. Follow any site-specific Fleet Manager maintenance requirements so DSS stays stopped during setup; the toolkit does not control the agent. Do not power off the VM for these host-side commands. See [Fleet Manager instance stopping](https://knowledge.dataiku.com/latest/admin-deploying/instance-management/reference-reprovision-delete-stop-instance.html).
+
 
 **Cgroup boot provisioning on FM is not implemented by this helper.** `os/setup_cgroups.py` refuses Fleet Manager mode without modifying a standalone boot file or the FM agent. Configure persistent cgroup delegation through the FM-managed host configuration first. Once the hierarchy/controllers are available and the MUS allowed directories include it, the existing `--configure-cgroups` API command can validate delegation and apply DSS resource settings. The toolkit does not claim to establish FM persistence or manage Fleet Manager itself.
 

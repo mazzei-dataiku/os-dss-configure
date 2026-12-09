@@ -81,7 +81,7 @@ def ensure_stopped(config, owner, host, require_service=False):
     output = status.stdout
     for line in output.splitlines():
         if re.search(r'\brunning\b', line, re.I) and not re.search(r'\bnot\s+running\b', line, re.I):
-            raise ConfigureError('DSS processes are still running; stop DSS using your Fleet Manager maintenance procedure before OS setup. The toolkit does not control dataiku-fm-agent.service.' if config.service_manager == 'fleet_manager' else 'DSS processes are still running; stop this instance before OS setup.')
+            raise ConfigureError('DSS processes are still running. Fleet Manager maintenance: run ' + str(config.data_dir / 'bin/dss') + ' stop as ' + owner.pw_name + ', then retry. Stopping dataiku-fm-agent.service does not stop DSS; the toolkit leaves the agent untouched.' if config.service_manager == 'fleet_manager' else 'DSS processes are still running; stop this instance before OS setup.')
     if not re.search(r'\bnot\s+running\b|\bstopped\b|\bexited\b', output, re.I):
         raise ConfigureError('Could not verify DSS is stopped from its process status; no host settings changed.')
 
