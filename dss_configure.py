@@ -10,6 +10,8 @@ from bootstrap import bootstrap
 from lib.auth import temporary_admin_key
 from lib.client import api_client
 from lib.config import ConfigureError, load_config
+from tasks.mus import configure_mus
+from tasks.cgroups import configure_cgroups
 from lib.runlog import RunLog, error_summary
 from tasks.connections import add_connection, load_connection, connection_path
 from lib.passwords import prompt_encrypt_save, environment_password
@@ -22,6 +24,8 @@ def build_parser():
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
                          help="Create a connection from definitions/connections/DEFINITION.json; never overwrite.")
+    actions.add_argument("--configure-mus", action="store_true", help="Enable MUS via the API after root setup; preserve existing identity rules.")
+    actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
     passwords.add_argument("--pass", dest="prompt_password", action="store_true",
                         help="Prompt, encrypt with local DSS, and save params.password in the selected JSON before creation.")
@@ -51,10 +55,14 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = 'instance information request' if args.test else 'connection creation'
+                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'connection creation')
                 log.record('step', stage=stage)
                 if args.test:
                     result = client.get_instance_info().raw
+                elif args.configure_mus:
+                    result = configure_mus(client, config)
+                elif args.configure_cgroups:
+                    result = configure_cgroups(client, config, Path(__file__).resolve().parent / 'definitions/cgroups/cgroups-v2.json')
                 else:
                     def prepare_password():
                         nonlocal stage

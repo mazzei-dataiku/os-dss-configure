@@ -19,6 +19,10 @@ class Config:
     ca_bundle: object = None
     python_paths: tuple = ()
     command_timeout: int = 60
+    dss_user: object = None
+    service_name: str = "dataiku"
+    mus: object = None
+    cgroups: object = None
 
     @property
     def interpreter(self):
@@ -36,7 +40,7 @@ def load_config(path):
         raise ConfigureError("Cannot read configuration JSON. Copy config.example.json to config.json and edit it.") from None
     if not isinstance(raw, dict):
         raise ConfigureError("Configuration must be a JSON object.")
-    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout"}
+    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout", "dss_user", "service_name", "mus", "cgroups"}
     if set(raw) - allowed:
         raise ConfigureError("Configuration contains unrecognized fields.")
     def directory(key, required=False):
@@ -60,5 +64,16 @@ def load_config(path):
     paths = raw.get("python_paths", [])
     if not isinstance(paths, list) or any(not isinstance(p, str) or not Path(p).is_absolute() for p in paths):
         raise ConfigureError("python_paths must be a list of absolute paths.")
-    return Config(directory("data_dir", True), directory("install_dir"), directory("python"),
-                  port, host, raw.get("scheme", "http"), directory("ca_bundle"), tuple(paths), timeout)
+    config = Config(directory("data_dir", True), directory("install_dir"), directory("python"),
+                  port, host, raw.get("scheme", "http"), directory("ca_bundle"), tuple(paths), timeout, raw.get("dss_user"), raw.get("service_name", "dataiku"),
+                  raw.get("mus"), raw.get("cgroups"))
+    from lib.security_config import unix_name, mus_settings, cgroup_settings
+    if config.dss_user is not None and not unix_name(config.dss_user):
+        raise ConfigureError('dss_user must be a UNIX account name.')
+    if not unix_name(config.service_name):
+        raise ConfigureError('service_name must be a systemd unit base name.')
+    if config.mus is not None:
+        mus_settings(config)
+    if config.cgroups is not None:
+        cgroup_settings(config)
+    return config

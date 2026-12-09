@@ -1,0 +1,140 @@
+{
+  "enabled": true,
+  "cgroupsVersion": "CGROUPS_V2",
+  "cgroupsV2Controllers": "cpu,memory",
+  "hierarchiesMountPoint": "__CGROUP_ROOT__",
+  "mlKernels": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/mlKernels"
+      }
+    ]
+  },
+  "pythonRRecipes": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/pythonRRecipes"
+      }
+    ]
+  },
+  "pythonRSparkRecipes": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/pythonRSparkRecipes"
+      }
+    ]
+  },
+  "pythonScenarios": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/pythonScenarios"
+      }
+    ]
+  },
+  "jupyterKernels": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/jupyterKernels"
+      }
+    ]
+  },
+  "mlRecipes": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/mlRecipes"
+      }
+    ]
+  },
+  "pythonMacros": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/pythonMacros"
+      }
+    ]
+  },
+  "rmarkdownBuilders": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/rmarkdownBuilders"
+      }
+    ]
+  },
+  "webappDevBackends": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/webappDevBackends"
+      }
+    ]
+  },
+  "eda": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/eda"
+      }
+    ]
+  },
+  "edaRecipes": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/edaRecipes"
+      }
+    ]
+  },
+  "metricsChecks": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/metricsChecks"
+      }
+    ]
+  },
+  "deploymentHooks": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/deploymentHooks"
+      }
+    ]
+  },
+  "devLambdaServer": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/devLambdaServer"
+      }
+    ]
+  },
+  "customPythonDataAccessComponents": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/customPythonDataAccessComponents"
+      }
+    ]
+  },
+  "projectStandards": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/projectStandards"
+      }
+    ]
+  },
+  "storiesJobs": {
+    "targets": [
+      {
+        "cgroupPathTemplate": "__CGROUP_NAME__/workloads/${user}/storiesJobs"
+      }
+    ]
+  },
+  "jobExecutionKernels": {
+    "targets": []
+  },
+  "cgroups": [
+    {
+      "cgroupPathTemplate": "__CGROUP_NAME__/workloads",
+      "limits": [
+        {
+          "key": "memory.max",
+          "value": "__MEMORY_LIMIT__",
+          "secret": false
+        }
+      ]
+    }
+  ]
+}

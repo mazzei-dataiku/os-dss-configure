@@ -1,6 +1,7 @@
 """Select DSS Python and load libraries from the active installation."""
 import json
 import os
+import pwd
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ def bootstrap(config):
         raise ConfigureError("Configured DSS data directory does not exist.")
     if data.stat().st_uid != os.getuid():
         raise ConfigureError("Run as the Linux account that owns the DSS data directory.")
+    if config.dss_user and pwd.getpwuid(os.getuid()).pw_name != config.dss_user:
+        raise ConfigureError("Run as the configured dss_user Linux account.")
     interpreter = config.interpreter
     if not interpreter.is_file() or not os.access(interpreter, os.X_OK):
         raise ConfigureError("DSS Python is not executable; check data_dir or the python override.")

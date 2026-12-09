@@ -85,6 +85,87 @@ Copy a single entry from an exported connection definition or `connections.json`
 
 Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/local/` (Git-ignored), then select them with `--add-connection local/my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
 
+## MUS and cgroups v2
+
+These tasks change instance security/resource settings. OS helpers run as root using system Python and do not acquire API keys. The main CLI continues to run as the DSS service account and uses temporary keys. No command automatically stops, starts, or restarts DSS.
+
+### Configuration
+
+Keep your current paths, endpoint, and port. Add the following sections from `config.example.json` to the existing, Git-ignored `config.json`; do not replace your instance configuration with the template:
+
+```json
+{
+  "dss_user": "dataiku",
+  "service_name": "dataiku",
+  "mus": {
+    "allowed_user_groups": ["dss_users"],
+    "auto_create_users": true,
+    "auto_created_users_prefix": "dssuser_",
+    "auto_created_users_group": "dss_users",
+    "auto_created_users_home_base": "/data/home",
+    "auto_created_users_link_home_dir": "/home",
+    "auto_created_users_min_uid": 10000,
+    "additional_allowed_file_dirs": ["/sys/fs/cgroup/DSS"]
+  },
+  "cgroups": {
+    "root": "/sys/fs/cgroup",
+    "name": "DSS",
+    "memory_limit": null
+  }
+}
+```
+
+Set `dss_user` to the non-root Linux owner of `data_dir`. When omitted, the account is discovered from ownership. `service_name` is the systemd unit base name, normally `dataiku`. Installation ID, security-file path, and `dss_datadir` are discovered; do not hardcode them. Review all MUS values for your identity model before running setup.
+
+**Choose `cgroups.memory_limit` before API configuration.** For example, `"10g"` is valid syntax, not a universal recommendation. The template intentionally uses `null` to force an explicit decision. The task rejects unlimited/zero/negative values and budgets at or above physical memory, but does not determine how much memory your workloads, DSS JVMs, and OS require. Kernel placement/resource-limit enforcement still needs a representative workload test.
+
+### Maintenance workflow
+
+From the toolkit directory on the Linux DSS host, during a maintenance window:
+
+```bash
+git pull
+# Edit config.json as described above, preserving your working port (e.g. 10000).
+sudo systemctl stop dataiku
+sudo python3 os/setup_mus.py
+sudo python3 os/setup_cgroups.py
+sudo systemctl start dataiku
+
+# Run these two commands as the configured DSS service account, not root.
+python3 dss_configure.py --configure-mus
+python3 dss_configure.py --configure-cgroups
+```
+
+Substitute your configured service name in the manual systemctl commands. Both helpers require an installed DSS node, the correct instance-specific boot file, an inactive service, and a stopped DSS process status. They reject mismatched data directories/accounts. Helpers never install DSS, start user workloads, or start/restart services. Existing API/connection commands remain unchanged. Help does not create logs.
+
+### What MUS setup changes
+
+`os/setup_mus.py` runs `${data_dir}/bin/dssadmin install-impersonation <dss_user>` as root to install/refresh the active DSS security module. It creates the configured auto-created-user group if missing; other allowed groups must already exist. When auto-creation is enabled, it ensures the configured home base/link directory exists and is root-owned and not writable by group/others. It does not rewrite existing Linux users, migrate existing homes, or manage LDAP/SSSD.
+
+Before installation it backs up an existing `/etc/dataiku-security/<installid>/security-config.ini`. After installation it merges generated options with the prior file: existing unrelated sections/keys and comments survive; explicitly configured MUS values are applied; allowed groups/directories are extended without removing existing entries. An existing `dss_datadir` for another instance causes an abort. If the installer fails, restoration of the prior security file is attempted. Other installer side effects are not transactional and may need administrator inspection.
+
+The helper adds `dku.uif.autocreate.normalizeAndShorten=24` to `${data_dir}/config/dip.properties` only if absent and automatic account creation is enabled. Existing values are retained. It does not change unrelated install.ini or sudoers policies itself; the native impersonation installer manages its own security module/sudo integration. Verify its prerequisites and effective sudo permissions before running isolated workloads. The auto-create settings follow the supplied MUS reference and require validation with the installed DSS build and customer identity setup.
+
+`--configure-mus` enables DSS impersonation while preserving existing user/group mapping rules and other impersonation settings. Only an empty user-rule list receives the default `dssuser_$1` regex mapping (or identity mapping when auto-creation is disabled); only an empty group-rule list receives identity mapping. **Existing mappings may intentionally use a shared worker or another directory account: they are not silently converted to the new prefix.** Review the reported mapping status and configure the intended mapping in DSS before testing isolated users. This is separate from configuring SSO or DSS user provisioning.
+
+### What cgroups setup changes
+
+`os/setup_cgroups.py` supports unified cgroups **v2 only** and verifies CPU/memory controller availability. It updates the exact `/etc/dataiku/<installid>/dataiku-boot.conf`, preserving unrelated settings and extending existing cgroup/controller lists. It sets `DSS_CGROUP_ROOT`, adds the configured hierarchy to `DSS_CGROUPS`, and enables CPU/memory controllers through `DSS_CGROUP_CONTROLLERS`.
+
+DSS's native boot service creates/delegates the hierarchy and enables its controllers on the next explicit service start. The helper does not write arbitrary runtime `/sys` directories itself. If MUS is installed, it appends the delegated hierarchy (normally `/sys/fs/cgroup/DSS`) to its allowed directories without changing `[users]`. Without MUS, boot settings can still be prepared independently.
+
+`--configure-cgroups` verifies the delegated hierarchy, controller state, DSS-account write access, and memory budget. It reads `definitions/cgroups/cgroups-v2.json`, substituting the configured hierarchy and memory limit while preserving DSS `${user}` expressions. It updates only `cgroupSettings`; existing custom groups, unrelated limits, and other settings remain. Conflicting nonempty process placements, a different active cgroup version, or a different active mount point cause an abort, not an automatic migration. Missing/empty process placements receive defaults. `jobExecutionKernels` is intentionally not assigned by this template; tune Java/Jek memory separately. The configured budget is a local-workload limit, not a cap on all DSS/OS processes or remote executors.
+
+### Backups, logs, and recovery
+
+Changed host files receive private sibling copies named `*.dss-configure-backup-<id>` before atomic replacement; original file ownership and permissions are retained. Symlinked system configuration paths are rejected. Both OS helpers serialize setup for the same installation with a lock. Host changes across multiple files and the native installer are not one transaction: on failure inspect logs/backups before retrying.
+
+Root helper logs are private under `/var/log/dss-configure/<installid>/logs/`; service-account commands keep their existing toolkit `logs/`. Host logs record commands and exit codes without dumping security-file contents or raw installer output. API changes back up only the affected settings section under `${data_dir}/local/dss_configure/backups/` with `0600` files, compare fresh settings before saving, and read back the result. Matching settings return `unchanged`. Concurrent changes or uncertain save/read-back failures return nonzero; a recovery-copy path is reported. No automatic API rollback occurs.
+
+Development tests simulate files, groups, services, installer resets, and the API. They do not establish compatibility of a real systemd unit, security module, generated accounts, or cgroup enforcement. Verify startup, effective identity mapping, resource placement/limits, and reboot persistence on a development node before customer rollout.
+
+References: [Dataiku MUS/UIF initial setup](https://doc.dataiku.com/dss/latest/user-isolation/initial-setup.html), [cgroups resource control](https://doc.dataiku.com/dss/latest/operations/cgroups.html). The read-only local Ansible and installer folders were consulted; the toolkit has no runtime dependency on them.
+
 ## Run logs
 
 No arguments displays help and exits successfully. `-h`/`--help` also displays help. Neither creates logs, loads configuration, or connects to DSS. Invalid arguments are rejected before logging starts.
@@ -107,6 +188,11 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `bootstrap.py`: DSS discovery, interpreter selection, and import paths.
 - `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.
 - `lib/passwords.py`: hidden prompt, local DSS encryption, and atomic JSON persistence.
+- `lib/hostsetup.py`, `lib/hostfiles.py`: privileged preparation and preserving file updates.
+- `lib/security_config.py`, `lib/settings.py`: validation and isolated settings updates/backups.
+- `os/setup_mus.py`, `os/setup_cgroups.py`: explicit root entry points.
+- `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
+- `definitions/cgroups/cgroups-v2.json`: local-workload placement template.
 - `tasks/connections.py`: create-only connection task.
 - `definitions/connections/`: connection JSON definitions; private `local/` files are ignored by Git.
 - `tests/`: offline tests with fake CLI/SDK; no live DSS calls.

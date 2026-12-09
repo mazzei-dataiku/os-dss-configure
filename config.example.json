@@ -3,5 +3,26 @@
   "host": "localhost",
   "port": 11000,
   "scheme": "http",
-  "command_timeout": 60
+  "command_timeout": 60,
+  "dss_user": "dataiku",
+  "service_name": "dataiku",
+  "mus": {
+    "allowed_user_groups": [
+      "dss_users"
+    ],
+    "auto_create_users": true,
+    "auto_created_users_prefix": "dssuser_",
+    "auto_created_users_group": "dss_users",
+    "auto_created_users_home_base": "/data/home",
+    "auto_created_users_link_home_dir": "/home",
+    "auto_created_users_min_uid": 10000,
+    "additional_allowed_file_dirs": [
+      "/sys/fs/cgroup/DSS"
+    ]
+  },
+  "cgroups": {
+    "root": "/sys/fs/cgroup",
+    "name": "DSS",
+    "memory_limit": null
+  }
 }

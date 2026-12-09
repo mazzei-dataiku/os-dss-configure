@@ -28,7 +28,7 @@ def redact(value):
 
 
 class RunLog:
-    def __init__(self, root, argv):
+    def __init__(self, root, argv, command_path=None):
         folder = Path(root) / 'logs'
         folder.mkdir(mode=0o700, exist_ok=True)
         folder.chmod(0o700)
@@ -45,7 +45,7 @@ class RunLog:
         os.fchmod(fd, 0o600)
         self.stream = os.fdopen(fd, 'a', encoding='utf-8')
         os.environ['DSS_CONFIGURE_LOG_NAME'] = name
-        self.record('invocation', command=[sys.executable, str(Path(root) / 'dss_configure.py'), *argv], working_directory=os.getcwd())
+        self.record('invocation', command=[sys.executable, str(command_path or (Path(root) / 'dss_configure.py')), *argv], working_directory=os.getcwd())
 
     def record(self, event, **details):
         entry = {'time': datetime.now(timezone.utc).isoformat(), 'event': event, **details}
