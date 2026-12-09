@@ -68,7 +68,7 @@ class DefinitionReadErrorsTests(unittest.TestCase):
         self.assertIn(str(self.root / 'my-eks.json'), str(error.exception))
 
     def test_invalid_json_reports_position_without_values(self):
-        (self.root / 'my-eks.json').write_text('{"password": "secret-value",\n}')
+        (self.root / "my-eks.json").write_text("{" + chr(10) + "secret-value}")
         with self.assertRaisesRegex(ConfigureError, 'line 2, column 1') as error:
             read_definition('my-eks', self.root)
         self.assertNotIn('secret-value', str(error.exception))
