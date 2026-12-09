@@ -24,19 +24,9 @@ Run from this toolkit directory as the DSS service account:
 /data/dataiku/dss_data/bin/python dss_configure.py --test
 ```
 
-Alternatively, run `python3 dss_configure.py --test`; bootstrap re-launches with the configured DSS interpreter if needed. Use `--config /absolute/path/config.json` for an alternate configuration. No additional Python packages are installed.
+Alternatively, run `python3 dss_configure.py --test`; bootstrap re-launches with the configured DSS interpreter if needed. The script always reads `config.json` beside `dss_configure.py`. No additional Python packages are installed.
 
-`--test` creates a temporary key, constructs `dataikuapi.DSSClient`, calls `client.get_instance_info().raw`, closes the HTTP session, and deletes the key. It prints the instance information as JSON only after successful cleanup. It does not clone or change connections. Creating/deleting the key does change DSS authentication state.
-
-## Clone a connection
-
-```bash
-/data/dataiku/dss_data/bin/python dss_configure.py --clone-connection SOURCE_CONNECTION NEW_CONNECTION
-```
-
-This explicitly creates a new connection on the same instance. The source must exist; the destination must not exist. The task copies parameters, permissions, and additional connection settings while retaining the new object's identity and creation metadata. Source settings, including encrypted values, stay in memory and are never printed. This clones configuration only: it does not copy datasets/data, test the backing database, or guarantee that external/user-scoped credentials work under the new name.
-
-The SDK requires creation followed by saving additional settings; these are not transactional. If completion fails, the new connection may remain partially configured. The CLI reports that condition without deleting or overwriting anything. Inspect the target before retrying.
+`--test` creates a temporary key, constructs `dataikuapi.DSSClient`, calls `client.get_instance_info().raw`, closes the HTTP session, and deletes the key. It prints the instance information as JSON only after successful cleanup. It does not change connections. Creating/deleting the key does change DSS authentication state.
 
 ## Run logs
 
@@ -59,7 +49,7 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `dss_configure.py`: argument handling and task lifecycle.
 - `bootstrap.py`: DSS discovery, interpreter selection, and import paths.
 - `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.
-- `tasks/connections.py`: explicit connection clone task.
+- `tasks/`: reserved for future configuration tasks.
 - `tests/`: offline tests with fake CLI/SDK; no live DSS calls.
 
 ## Offline verification
@@ -68,6 +58,6 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 python3 -B -m unittest discover -s tests -v
 ```
 
-Live Linux/DSS verification is still required for interpreter-wrapper behavior, bundled SDK compatibility, TLS/dsscli configuration, and real connection credentials. No live instance was changed during initial development.
+Live Linux/DSS verification is still required for interpreter-wrapper behavior, bundled SDK compatibility, TLS/dsscli configuration. No live instance was changed during initial development.
 
-API references: [DSS client](https://developer.dataiku.com/latest/api-reference/python/client.html), [connection settings](https://developer.dataiku.com/latest/api-reference/python/connections.html).
+API reference: [DSS client](https://developer.dataiku.com/latest/api-reference/python/client.html).

@@ -5,15 +5,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import dss_configure
 from lib.auth import parse_key, temporary_admin_key
 from lib.config import Config, ConfigureError, load_config
-from tasks.connections import clone_connection
 from lib.runlog import redact
 
 
@@ -41,6 +41,16 @@ class HelpTests(unittest.TestCase):
                 dss_configure.main(['--unknown'])
             self.assertEqual(error.exception.code, 2)
             log.assert_not_called()
+
+
+class RemovedOptionsTests(unittest.TestCase):
+    def test_removed_options_fail_before_logging(self):
+        for argv in [['--config', '/tmp/other.json', '--test'], ['--clone-connection', 'source', 'target']]:
+            with self.subTest(argv=argv), patch('dss_configure.RunLog') as log:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                    dss_configure.main(argv)
+                self.assertEqual(error.exception.code, 2)
+                log.assert_not_called()
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -73,44 +83,6 @@ class AuthenticationTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigureError, 'cleanup failed'):
                 with temporary_admin_key(Config(Path('/unused'))):
                     pass
-
-
-class CloneTests(unittest.TestCase):
-    def test_existing_target_never_written(self):
-        client = MagicMock()
-        client.list_connections.return_value = {'source': {}, 'target': {}}
-        with self.assertRaisesRegex(ConfigureError, 'already exists'):
-            clone_connection(client, 'source', 'target')
-        client.create_connection.assert_not_called()
-
-    def test_clone_preserves_restrictions_and_identity(self):
-        client = MagicMock()
-        client.list_connections.return_value = {'source': {}}
-        source = {'name': 'source', 'type': 'Snowflake', 'params': {'password': 'encrypted-test'},
-                  'usableBy': 'ALLOWED', 'allowedGroups': ['analysts'], 'creationTag': {'id': 'old'},
-                  'detailsReadability': {'readableBy': 'NONE'}}
-        target = {'name': 'target', 'creationTag': {'id': 'new'}}
-        client.get_connection.return_value.get_settings.return_value.get_raw.side_effect = [source, {**source, 'name': 'target'}]
-        settings = client.create_connection.return_value.get_settings.return_value
-        settings.get_raw.return_value = target
-        result = clone_connection(client, 'source', 'target')
-        self.assertEqual(result['status'], 'cloned')
-        self.assertEqual(target['name'], 'target')
-        self.assertEqual(target['creationTag']['id'], 'new')
-        self.assertEqual(target['detailsReadability'], source['detailsReadability'])
-        self.assertEqual(client.create_connection.call_args.kwargs['allowed_groups'], ['analysts'])
-        self.assertEqual(source['name'], 'source')
-        settings.save.assert_called_once()
-
-    def test_partial_clone_reported_without_deleting(self):
-        client = MagicMock()
-        client.list_connections.return_value = {'source': {}}
-        client.get_connection.return_value.get_settings.return_value.get_raw.return_value = {'type': 'Filesystem'}
-        client.create_connection.return_value.get_settings.side_effect = RuntimeError('secret-data')
-        with self.assertRaisesRegex(ConfigureError, 'was created') as error:
-            clone_connection(client, 'source', 'new')
-        self.assertNotIn('secret-data', str(error.exception))
-        client.create_connection.return_value.delete.assert_not_called()
 
 
 class RunLogTests(unittest.TestCase):
@@ -175,7 +147,10 @@ class DSSClient:
             raise RuntimeError('offline-secret')
         return type('Info', (), {'raw': {'nodeType':'DESIGN'}})()
 ''')
-            config = root / 'config.json'
+            toolkit = root / 'toolkit'
+            shutil.copytree(Path(dss_configure.__file__).parent, toolkit,
+                            ignore=shutil.ignore_patterns('.git', 'logs', '__pycache__', 'config.json'))
+            config = toolkit / 'config.json'
             interpreter = sys.executable
             if wrapper:
                 (data / 'bin/python').write_text('#!/bin/sh\nexec "' + sys.executable + '" "$@"\n')
@@ -183,7 +158,7 @@ class DSSClient:
                 interpreter = None
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
             env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), PYTHONDONTWRITEBYTECODE='1')
-            result = subprocess.run([sys.executable, str(Path(dss_configure.__file__)), '--config', str(config), '--test'], capture_output=True, text=True, env=env)
+            result = subprocess.run([sys.executable, str(toolkit / 'dss_configure.py'), '--test'], capture_output=True, text=True, env=env)
             log_path = next(line[len('Run log: '):] for line in result.stderr.splitlines() if line.startswith('Run log: '))
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)

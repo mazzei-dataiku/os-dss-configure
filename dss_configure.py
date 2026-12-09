@@ -10,24 +10,20 @@ from lib.auth import temporary_admin_key
 from lib.client import api_client
 from lib.config import ConfigureError, load_config
 from lib.runlog import RunLog, error_summary
-from tasks.connections import clone_connection
 
 
 def build_parser():
     parser = argparse.ArgumentParser(description="Use a temporary admin key for local DSS administration.")
-    parser.add_argument("--config", type=Path, default=Path(__file__).resolve().with_name("config.json"),
-                        help="Use another machine-settings JSON file; default: config.json beside this script.")
-    actions = parser.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--test", action="store_true", help="Print get_instance_info().raw as JSON; no connection changes.")
-    actions.add_argument("--clone-connection", nargs=2, metavar=("SOURCE", "NEW_NAME"), help="Copy an existing DSS connection to NEW_NAME; does not copy data or overwrite a target.")
+    parser.add_argument("--test", action="store_true", required=True,
+                        help="Connect to DSS and print instance information as JSON.")
     return parser
 
 
-def run(args, log):
+def run(log):
     stage = 'configuration loading'
     try:
         log.record('step', stage=stage)
-        config = load_config(args.config)
+        config = load_config(Path(__file__).resolve().with_name("config.json"))
         stage = 'DSS runtime bootstrap'
         log.record('step', stage=stage, data_dir=str(config.data_dir), interpreter=str(config.interpreter))
         runtime = bootstrap(config)
@@ -38,12 +34,9 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = 'instance information request' if args.test else 'connection cloning'
+                stage = 'instance information request'
                 log.record('step', stage=stage)
-                if args.test:
-                    result = client.get_instance_info().raw
-                else:
-                    result = clone_connection(client, *args.clone_connection)
+                result = client.get_instance_info().raw
                 stage = 'API session closure'
             stage = 'temporary admin key deletion'
             log.record('step', stage=stage)
@@ -73,7 +66,7 @@ def main(argv=None):
     if not argv:
         parser.print_help()
         return 0
-    args = parser.parse_args(argv)
+    parser.parse_args(argv)
     try:
         log = RunLog(Path(__file__).resolve().parent, argv)
     except OSError:
@@ -82,7 +75,7 @@ def main(argv=None):
     print('Run log: ' + str(log.path), file=sys.stderr)
     status = 1
     try:
-        status = run(args, log)
+        status = run(log)
         return status
     except SystemExit as error:
         status = error.code if isinstance(error.code, int) else 1
