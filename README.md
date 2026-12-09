@@ -12,11 +12,11 @@ python3 setup_config.py
 python3 dss_configure.py --test
 ```
 
-`setup_config.py` walks every field in the tracked `config.example.json`, including nested MUS/cgroup settings. Enter keeps your current value; missing fields are marked **NEW** and offer the example suggestion. Type a replacement value to change it. Booleans accept `yes`/`no`, lists use JSON arrays (such as `["dss_users"]`), and `null` leaves optional values unset. The memory budget must be chosen before cgroups API configuration.
+`setup_config.py` walks every field in the tracked `examples/config.example.json`, including nested MUS/cgroup settings. Enter keeps your current value; missing fields are marked **NEW** and offer the example suggestion. Type a replacement value to change it. Booleans accept `yes`/`no`, lists use JSON arrays (such as `["dss_users"]`), and `null` leaves optional values unset. The memory budget must be chosen before cgroups API configuration.
 
 The helper creates `config.json` when missing, preserves existing fields outside the template, validates the result, and asks before saving. Invalid JSON is left untouched. Declining or cancelling leaves the original file unchanged. Changed files are saved atomically with `0600` permissions and a private `config.json.backup-<id>` recovery copy. Both config and recovery copies are Git-ignored. Unchanged configurations are not rewritten. It uses standard Python, needs no DSS connection or API key, and reads/writes files beside the script regardless of the current directory. Run it as the account that owns your toolkit configuration.
 
-You can also edit the local `config.json` directly. `config.example.json` is the tracked template.
+You can also edit the local `config.json` directly. `examples/config.example.json` is the tracked template.
 
 | Setting | Meaning |
 |---|---|
@@ -40,42 +40,56 @@ Alternatively, run `python3 dss_configure.py --test`; bootstrap re-launches with
 
 `--test` creates a temporary key, constructs `dataikuapi.DSSClient`, calls `client.get_instance_info().raw`, closes the HTTP session, and deletes the key. It prints the instance information as JSON only after successful cleanup. It does not change connections. Creating/deleting the key does change DSS authentication state.
 
+## Definition files
+
+Examples live under `examples/<object>/`. Your instance-specific JSON lives under `definitions/<object>/local/` and is Git-ignored. Each object folder contains a README with setup commands:
+
+```text
+examples/                         # All tracked examples
+├── config.example.json
+├── connections/example-snowflake.json
+├── clusters/example-eks.json
+├── cgroups/example-cgroups-v2.json
+└── fleet-manager/                # Optional FM setup-action examples
+
+definitions/                      # Instructions and your local files
+├── connections/README.md
+├── clusters/README.md
+└── cgroups/README.md
+# User JSON goes in each object's Git-ignored local/ directory.
+```
+
+Copy the relevant example once, edit your local copy, then select it using `local/<filename>`. Future pulls update examples and instructions without modifying your local JSON. Existing `local/` definitions remain usable. See [connection instructions](definitions/connections/README.md), [cluster instructions](definitions/clusters/README.md), and [cgroup instructions](definitions/cgroups/README.md).
+
 ## Add a connection from JSON
 
 ```bash
-python3 dss_configure.py --add-connection dss-configure-demo-snowflake
+mkdir -p definitions/connections/local
+cp examples/connections/example-snowflake.json definitions/connections/local/my-snowflake.json
+# Edit your local JSON, then create the connection:
+python3 dss_configure.py --add-connection local/my-snowflake
 ```
 
-This loads `definitions/connections/dss-configure-demo-snowflake.json`. The filename selects the definition; its `name` field is the actual connection name in DSS. A `.json` suffix is optional. The sample converts the Ansible Snowflake body in the read-only `DSS Configuration/ansible-scripts/connections/example.yml` reference, with a new demo name.
-
-The demo retains the original Snowflake host, database, warehouse, role, schema, and user as example settings; adjust them to your account. Its password starts empty.
+The filename selects the definition; its `name` field is the actual connection name in DSS. A `.json` suffix is optional. The example converts the Ansible Snowflake body in the read-only reference folder, with a demo DSS connection name. Adjust its Snowflake host, database, warehouse, role, schema, and user for your account. Its password starts empty. See [definitions/connections/README.md](definitions/connections/README.md).
 
 ### Optional password prompt
 
 ```bash
-python3 dss_configure.py --add-connection dss-configure-demo-snowflake --pass
+python3 dss_configure.py --add-connection local/my-snowflake --pass
 ```
 
 After checking API access and confirming that the connection does not exist, `--pass` asks for a hidden password, invokes `${data_dir}/bin/dku encrypt-password`, atomically saves the returned encrypted value into `params.password` in the selected JSON file with `0600` permissions, and creates the connection. Neither plaintext nor ciphertext is printed or logged. Encryption output and command arguments are captured without logging; like the native `dku` command, the plaintext is briefly passed as a process argument to that local utility.
 
 Without `--pass`, JSON parameter values are passed as supplied. Empty or absent passwords remain empty or absent; plaintext and already encrypted passwords are accepted without prompting, encrypting, or rewriting the file. The tool no longer expands environment-variable references. An empty-password demo creates configuration only; supply usable credentials later in DSS if needed.
 
-For private instance-specific files that will not conflict with future pulls, copy the demo under the ignored local directory before prompting:
-
-```bash
-mkdir -p definitions/connections/local
-cp definitions/connections/dss-configure-demo-snowflake.json definitions/connections/local/demo-snowflake.json
-python3 dss_configure.py --add-connection local/demo-snowflake --pass
-```
-
-`--pass` writes to whichever definition you select, including a tracked demo if selected directly. Keep actual credentials out of commits. An existing connection is rejected before prompting or changing the file. Encryption or save failure prevents creation; if API creation later fails, the encrypted JSON remains available for inspection and reuse. Only `params.password` is handled by these password options.
+Use `--pass` with your local copy, as shown above. It writes to whichever definition you select; keep credentials out of tracked examples. An existing connection is rejected before prompting or changing the file. Encryption or save failure prevents creation; if API creation later fails, the encrypted JSON remains available for inspection and reuse. Only `params.password` is handled by these password options.
 
 ### Receive a password from an exported variable
 
 ```bash
 read -rsp 'Snowflake password: ' DSS_DEMO_SNOWFLAKE_PASSWORD; echo
 export DSS_DEMO_SNOWFLAKE_PASSWORD
-python3 dss_configure.py --add-connection local/demo-snowflake --get-pass DSS_DEMO_SNOWFLAKE_PASSWORD
+python3 dss_configure.py --add-connection local/my-snowflake --get-pass DSS_DEMO_SNOWFLAKE_PASSWORD
 unset DSS_DEMO_SNOWFLAKE_PASSWORD
 ```
 
@@ -105,9 +119,9 @@ Use a private local definition to keep customer settings out of Git and avoid co
 
 ```bash
 mkdir -p definitions/clusters/local
-cp definitions/clusters/dss-configure-demo-eks.json definitions/clusters/local/demo-eks.json
+cp examples/clusters/example-eks.json definitions/clusters/local/my-eks.json
 # Edit the copied JSON for your existing AWS cluster and region.
-python3 dss_configure.py --add-cluster local/demo-eks
+python3 dss_configure.py --add-cluster local/my-eks
 ```
 
 A `.json` suffix is optional. The filename selects the definition; its `name` is the DSS display name. `params.config.clusterId` is the **existing AWS EKS cluster name**, not a DSS identifier. The server-generated DSS identifier is returned in `cluster_id` after creation/read-back. The tracked example uses a demo DSS name, an example region, and a placeholder AWS name; edit them before use.
@@ -143,7 +157,7 @@ These tasks change instance security/resource settings. OS helpers run as root u
 
 ### Configuration
 
-Keep your current paths, endpoint, and port. Add the following sections from `config.example.json` to the existing, Git-ignored `config.json`; do not replace your instance configuration with the template:
+Keep your current paths, endpoint, and port. Add the following sections from `examples/config.example.json` to the existing, Git-ignored `config.json`; do not replace your instance configuration with the template:
 
 ```json
 {
@@ -303,7 +317,7 @@ If `/etc/dataiku/<installid>/dataiku-boot.conf` is absent, the MUS helper can st
 
 DSS's native boot service creates/delegates the hierarchy and enables its controllers on the next explicit service start. The helper does not write arbitrary runtime `/sys` directories itself. If MUS is installed, it appends the delegated hierarchy (normally `/sys/fs/cgroup/DSS`) to its allowed directories without changing `[users]`. Without MUS, boot settings can still be prepared independently.
 
-`--configure-cgroups` verifies the delegated hierarchy, controller state, DSS-account write access, and memory budget. It reads `definitions/cgroups/cgroups-v2.json`, substituting the configured hierarchy and memory limit while preserving DSS `${user}` expressions. It updates only `cgroupSettings`; existing custom groups, unrelated limits, and other settings remain. Conflicting nonempty process placements, a different active cgroup version, or a different active mount point cause an abort, not an automatic migration. Missing/empty process placements receive defaults. `jobExecutionKernels` is intentionally not assigned by this template; tune Java/Jek memory separately. The configured budget is a local-workload limit, not a cap on all DSS/OS processes or remote executors.
+`--configure-cgroups` verifies the delegated hierarchy, controller state, DSS-account write access, and memory budget. It reads `definitions/cgroups/local/cgroups-v2.json` if present, otherwise `examples/cgroups/example-cgroups-v2.json`, substituting the configured hierarchy and memory limit while preserving DSS `${user}` expressions. It updates only `cgroupSettings`; existing custom groups, unrelated limits, and other settings remain. Conflicting nonempty process placements, a different active cgroup version, or a different active mount point cause an abort, not an automatic migration. Missing/empty process placements receive defaults. `jobExecutionKernels` is intentionally not assigned by this template; tune Java/Jek memory separately. The configured budget is a local-workload limit, not a cap on all DSS/OS processes or remote executors.
 
 ### Backups, logs, and recovery
 
@@ -345,7 +359,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `lib/security_config.py`, `lib/settings.py`: validation and isolated settings updates/backups.
 - `os/setup_mus.py`, `os/setup_cgroups.py`: explicit root entry points.
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
-- `definitions/cgroups/cgroups-v2.json`: local-workload placement template.
+- `examples/`: tracked JSON examples and the default cgroups template.
+- `definitions/cgroups/README.md`: cgroup template selection and optional local override instructions.
 - `tasks/connections.py`: create-only connection task.
 - `tasks/clusters.py`: create-only existing-EKS registration, without Start/Attach.
 - `definitions/clusters/`: cluster JSON definitions; private `local/` files are ignored by Git.

@@ -16,8 +16,9 @@ class SetupConfigTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.path = self.root / 'config.json'
-        self.example = json.loads((Path(__file__).resolve().parents[1] / 'config.example.json').read_text())
-        (self.root / 'config.example.json').write_text(json.dumps(self.example))
+        self.example = json.loads((Path(__file__).resolve().parents[1] / 'examples/config.example.json').read_text())
+        (self.root / 'examples').mkdir()
+        (self.root / 'examples/config.example.json').write_text(json.dumps(self.example))
         self.output = []
 
     def save_current(self, current):
@@ -128,4 +129,4 @@ class SetupConfigTests(unittest.TestCase):
                 save_config(self.path, changed, original)
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual({p.name for p in self.root.iterdir() if not p.name.startswith('config.json.backup-')},
-                         {'config.json', 'config.example.json'})
+                         {'config.json', 'examples'})

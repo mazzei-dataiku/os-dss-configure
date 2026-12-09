@@ -38,7 +38,7 @@ def load_config(path):
     try:
         raw = json.loads(Path(path).read_text())
     except (OSError, ValueError):
-        raise ConfigureError("Cannot read configuration JSON. Copy config.example.json to config.json and edit it.") from None
+        raise ConfigureError("Cannot read configuration JSON. Run setup_config.py or copy examples/config.example.json to config.json and edit it.") from None
     return config_from_dict(raw)
 
 

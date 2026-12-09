@@ -122,7 +122,7 @@ class FileTests(unittest.TestCase):
             path = Path(root).resolve() / 'config.json'
             path.write_text('{"data_dir":"/data/dss"}')
             self.assertIsNone(load_config(path).mus)
-        config = load_config(Path(dss_configure.__file__).parent / 'config.example.json')
+        config = load_config(Path(dss_configure.__file__).parent / 'examples/config.example.json')
         self.assertTrue(mus_settings(config)['auto_create_users'])
         self.assertIsNone(cgroup_settings(config)['memory_limit'])
 
@@ -518,7 +518,7 @@ class ApiTests(unittest.TestCase):
         client = FakeClient({'impersonation': {'enabled': True}, 'cgroupSettings': {'enabled': False, 'custom': 'keep',
                           'cgroups': [{'cgroupPathTemplate': 'DSS/workloads', 'limits': [{'key': 'cpu.max', 'value': '200000 100000'}]}]},
                           'unrelated': 123})
-        definition = Path(dss_configure.__file__).parent / 'definitions/cgroups/cgroups-v2.json'
+        definition = Path(dss_configure.__file__).parent / 'examples/cgroups/example-cgroups-v2.json'
         result = configure_cgroups(client, self.config, definition, meminfo)
         self.assertEqual(result['status'], 'configured')
         settings = client.raw['cgroupSettings']

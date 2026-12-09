@@ -65,6 +65,19 @@ def merge_settings(current, desired):
     return current
 
 
+def definition_path(project):
+    """Use an operator's local template when present, otherwise the example."""
+    project = Path(project).resolve()
+    definitions = project / "definitions"
+    local = definitions / 'cgroups/local/cgroups-v2.json'
+    if local.exists() or local.is_symlink():
+        resolved = local.resolve()
+        if (definitions / 'cgroups').resolve() not in resolved.parents:
+            raise ConfigureError('Local cgroups definition must stay under definitions/cgroups/.')
+        return resolved
+    return project / 'examples/cgroups/example-cgroups-v2.json'
+
+
 def configure_cgroups(client, config, definition_path, meminfo=Path('/proc/meminfo')):
     if not client.get_general_settings().get_raw().get('impersonation', {}).get('enabled'):
         raise ConfigureError('Cgroups v2 requires MUS/UIF to be enabled. Complete OS MUS setup and --configure-mus first.')

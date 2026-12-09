@@ -12,7 +12,7 @@ import dss_configure
 from lib.config import Config, ConfigureError
 from tasks.clusters import add_cluster, load_cluster, cluster_path
 
-EXAMPLE = Path(dss_configure.__file__).parent / 'definitions/clusters/dss-configure-demo-eks.json'
+EXAMPLE = Path(dss_configure.__file__).parent / 'examples/clusters/example-eks.json'
 
 
 class ClusterTests(unittest.TestCase):

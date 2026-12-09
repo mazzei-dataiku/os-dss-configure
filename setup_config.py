@@ -133,7 +133,7 @@ def configure(project, ask=input, say=print):
         raise ConfigureError('Refusing to edit a symlinked config.json.')
     original = path.read_bytes() if path.exists() else None
     current = read_object(path) if original is not None else {}
-    example = read_object(Path(project) / 'config.example.json')
+    example = read_object(Path(project) / 'examples/config.example.json')
     say('Review config.json. Enter keeps the displayed value. New fields use the example suggestion.')
     say('Lists use JSON arrays; booleans accept yes/no. Ctrl-C cancels without saving. No DSS calls are made.')
     desired = current
@@ -166,7 +166,7 @@ def configure(project, ask=input, say=print):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Review and update local config.json using config.example.json; no DSS connection required.')
+    parser = argparse.ArgumentParser(description='Review and update local config.json using examples/config.example.json; no DSS connection required.')
     parser.parse_args(argv)
     try:
         return configure(Path(__file__).resolve().parent)
