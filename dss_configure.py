@@ -13,13 +13,17 @@ from lib.runlog import RunLog, error_summary
 from tasks.connections import clone_connection
 
 
-def run(argv, log):
+def build_parser():
     parser = argparse.ArgumentParser(description="Use a temporary admin key for local DSS administration.")
-    parser.add_argument("--config", type=Path, default=Path(__file__).resolve().with_name("config.json"))
+    parser.add_argument("--config", type=Path, default=Path(__file__).resolve().with_name("config.json"),
+                        help="Use another machine-settings JSON file; default: config.json beside this script.")
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--test", action="store_true", help="Print get_instance_info().raw as JSON; no connection changes.")
-    actions.add_argument("--clone-connection", nargs=2, metavar=("SOURCE", "NEW_NAME"), help="Clone a connection on this instance; refuse existing targets.")
-    args = parser.parse_args(argv)
+    actions.add_argument("--clone-connection", nargs=2, metavar=("SOURCE", "NEW_NAME"), help="Copy an existing DSS connection to NEW_NAME; does not copy data or overwrite a target.")
+    return parser
+
+
+def run(args, log):
     stage = 'configuration loading'
     try:
         log.record('step', stage=stage)
@@ -65,6 +69,11 @@ def run(argv, log):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    parser = build_parser()
+    if not argv:
+        parser.print_help()
+        return 0
+    args = parser.parse_args(argv)
     try:
         log = RunLog(Path(__file__).resolve().parent, argv)
     except OSError:
@@ -73,7 +82,7 @@ def main(argv=None):
     print('Run log: ' + str(log.path), file=sys.stderr)
     status = 1
     try:
-        status = run(argv, log)
+        status = run(args, log)
         return status
     except SystemExit as error:
         status = error.code if isinstance(error.code, int) else 1

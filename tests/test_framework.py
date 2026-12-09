@@ -17,6 +17,32 @@ from tasks.connections import clone_connection
 from lib.runlog import redact
 
 
+class HelpTests(unittest.TestCase):
+    def test_no_arguments_shows_help_without_logging_or_api(self):
+        with patch('dss_configure.RunLog') as log, patch('dss_configure.bootstrap') as runtime:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(dss_configure.main([]), 0)
+            self.assertIn('usage:', output.getvalue())
+            log.assert_not_called()
+            runtime.assert_not_called()
+
+    def test_help_does_not_create_logs(self):
+        for flag in ['-h', '--help']:
+            with self.subTest(flag=flag), patch('dss_configure.RunLog') as log:
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as error:
+                    dss_configure.main([flag])
+                self.assertEqual(error.exception.code, 0)
+                log.assert_not_called()
+
+    def test_invalid_arguments_do_not_create_logs(self):
+        with patch('dss_configure.RunLog') as log:
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                dss_configure.main(['--unknown'])
+            self.assertEqual(error.exception.code, 2)
+            log.assert_not_called()
+
+
 class AuthenticationTests(unittest.TestCase):
     def test_log_prefix_and_array(self):
         key = parse_key('[INFO] creating key\n[{"id":"test-id","key":"fake-value"}]\n')
