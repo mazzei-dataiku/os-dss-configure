@@ -1,5 +1,5 @@
 {
   "type": "api-deployer",
   "with_r": true,
-  "tag": "customer-api:dss-${dss_version}-${install_id}"
+  "tag": "dku-api-deployer-base-${install_id_lower}:dss-${dss_version}"
 }

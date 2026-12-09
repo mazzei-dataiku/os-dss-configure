@@ -2,5 +2,5 @@
   "type": "container-exec",
   "with_r": true,
   "source": "cdn",
-  "tag": "customer-exec-cdn:dss-${dss_version}-${install_id}"
+  "tag": "dku-exec-base-${install_id_lower}-cdn:dss-${dss_version}"
 }

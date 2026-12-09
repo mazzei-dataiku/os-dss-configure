@@ -1,5 +1,5 @@
 {
   "type": "spark",
   "with_r": true,
-  "tag": "customer-spark:dss-${dss_version}-${install_id}"
+  "tag": "dku-spark-base-${install_id_lower}:dss-${dss_version}"
 }

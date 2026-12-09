@@ -1,5 +1,5 @@
 {
   "type": "container-exec",
   "with_r": true,
-  "tag": "customer-exec-r:dss-${dss_version}-${install_id}"
+  "tag": "dku-exec-base-${install_id_lower}:dss-${dss_version}"
 }

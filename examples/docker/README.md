@@ -14,7 +14,16 @@ python3 dss_configure.py --build-base-image exec-base-python
 python3 dss_configure.py --build-base-image exec-base-r
 ```
 
-These definitions both use DSS type `container-exec`, with distinct tags and explicit R options:
+These definitions both use DSS type `container-exec`, with distinct tags and explicit R options. Example names follow `dku-<type>-base-<lowercase-install-id>:dss-<version>`. For example:
+
+```text
+dku-exec-base-cyavuhql2le4mkj1szriqxlh:dss-15.3.0
+dku-exec-base-cyavuhql2le4mkj1szriqxlh-without-r:dss-15.3.0
+dku-spark-base-cyavuhql2le4mkj1szriqxlh:dss-15.3.0
+```
+
+The R-enabled execution example uses the standard-shaped execution name; the no-R and alternative CDN examples add `-without-r` and `-cdn` respectively to avoid tag collisions. Existing files in `definitions/docker/` are not rewritten by pulling these example changes.
+
 
 | Example | DSS type | R | Source |
 |---|---|---|---|
@@ -54,7 +63,7 @@ Common `config.json` settings:
 - `download_dir: null` uses `${data_dir}/local/dss_configure/docker/downloads`. A custom value must be an absolute directory owned by the DSS account and not writable by others. Downloads use HTTPS with certificate verification. An optional existing `ca_bundle` override applies to CDN trust too.
 - `build_timeout` bounds each build/load client process; `download_timeout` is the download socket timeout, not a total transfer deadline. Local client termination does not guarantee Docker daemon-side work was cancelled. Inspect Docker after a timeout/interruption before retrying.
 
-Every definition requires `type`, `with_r`, and `tag`. Only supported typed overrides are accepted; there is no arbitrary shell command or extra-arguments field. Tags expand `${dss_version}` from `dss-version.json` and `${install_id}` from `install.ini`; no shell or environment expansion is performed. Keep those placeholders in the tag portion, not an uppercase repository name. Tags must be distinct across your definitions. Existing `local/<name>` paths remain supported by the shared selector resolver, but new files go directly under `definitions/docker/`.
+Every definition requires `type`, `with_r`, and `tag`. Only supported typed overrides are accepted; there is no arbitrary shell command or extra-arguments field. Tags expand `${dss_version}` from `dss-version.json`, `${install_id}` from `install.ini`, and `${install_id_lower}` as its lowercase form. Repository names require lowercase, so the examples use `${install_id_lower}` before the colon. `${install_id}` remains available for tag portions where original casing is wanted; the actual DSS ID is never changed. No shell or environment expansion is performed. Tags must be distinct across your definitions. Existing `local/<name>` paths remain supported by the shared selector resolver, but new files go directly under `definitions/docker/`.
 
 The helper checks the installed DSS `build-base-image --help` for the requested flags, verifies a Linux Docker server, and rejects Podman. It validates archive version/tag metadata and CPU architecture **before** loading, then verifies the loaded image references and the final requested image tag/ID/architecture. Downloads go to a private temporary file and are promoted to cache only after validation. Cached archives are revalidated before reuse and retained; a corrupt existing cache file is left untouched and reported. SHA-256 is logged as a local content fingerprint, not a vendor signature/checksum guarantee. No archive files or layers are extracted into the host filesystem.
 

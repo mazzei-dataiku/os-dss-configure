@@ -212,6 +212,27 @@ class DockerBuildTests(unittest.TestCase):
         log.assert_not_called()
 
 
+class DockerExampleTagTests(unittest.TestCase):
+    def test_examples_use_lowercase_install_id_and_distinct_versioned_tags(self):
+        root = Path(dss_configure.__file__).parent / 'examples/docker'
+        actual_id = 'CYAVUhql2LE4mKJ1SZrIqXLH'
+        expanded = {}
+        for path in root.glob('*.json'):
+            body = json.loads(path.read_text())
+            tag = expand_tag(body['tag'], '15.3.0', actual_id)
+            self.assertTrue(tag.startswith('dku-'))
+            self.assertIn(actual_id.lower(), tag)
+            self.assertTrue(tag.endswith(':dss-15.3.0'))
+            expanded[path.name] = tag
+        self.assertEqual(len(set(expanded.values())), len(expanded))
+        self.assertEqual(expanded['example-exec-r.json'], 'dku-exec-base-cyavuhql2le4mkj1szriqxlh:dss-15.3.0')
+        self.assertEqual(expanded['example-spark.json'], 'dku-spark-base-cyavuhql2le4mkj1szriqxlh:dss-15.3.0')
+        self.assertIn('-without-r:', expanded['example-exec-python.json'])
+
+    def test_original_install_id_placeholder_keeps_its_casing(self):
+        self.assertEqual(expand_tag('custom:dss-${dss_version}-${install_id}', '15.3.0', 'MixedCaseID'), 'custom:dss-15.3.0-MixedCaseID')
+
+
 class ArchiveTests(unittest.TestCase):
     def test_corrupt_archive_rejected_without_extracting(self):
         with tempfile.TemporaryDirectory() as root:

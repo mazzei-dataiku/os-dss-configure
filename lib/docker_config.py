@@ -35,8 +35,8 @@ def docker_settings(config, overrides=None):
 
 
 def expand_tag(template, version, install_id):
-    value = template.replace('${dss_version}', version).replace('${install_id}', install_id)
+    value = template.replace('${dss_version}', version).replace('${install_id_lower}', install_id.lower()).replace('${install_id}', install_id)
     # Require an explicit tag; prohibit shell syntax, URLs and credential-bearing refs.
     if not re.fullmatch(r'[a-z0-9][a-z0-9._/:-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}', value):
-        raise ConfigureError('Image tag must be a Docker repository:tag using only supported dss_version/install_id placeholders.')
+        raise ConfigureError('Image tag must be a Docker repository:tag using only supported dss_version/install_id/install_id_lower placeholders.')
     return value

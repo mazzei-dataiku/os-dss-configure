@@ -2,5 +2,5 @@
   "type": "container-exec",
   "with_r": false,
   "source": "build",
-  "tag": "customer-exec-python:dss-${dss_version}-${install_id}"
+  "tag": "dku-exec-base-${install_id_lower}-without-r:dss-${dss_version}"
 }
