@@ -1,25 +1,16 @@
 """Create connections from JSON; never modify or delete existing connections."""
 import json
-import re
 from pathlib import Path
 
 from lib.config import ConfigureError
+from lib.definitions import definition_file
 
 
 CREATE_FIELDS = {'name', 'type', 'params', 'usableBy', 'allowedGroups', 'description'}
 
 
 def connection_path(selector, root):
-    # Named files under definitions/connections, optionally in its ignored local/ directory.
-    if not re.fullmatch(r'(?:local/)?[A-Za-z0-9][A-Za-z0-9_.-]*', selector):
-        raise ConfigureError('Choose a definition name, optionally prefixed with local/.')
-    name = selector if selector.endswith('.json') else selector + '.json'
-    root = Path(root).resolve()
-    path = (root / name).resolve()
-    if root not in path.parents:
-        raise ConfigureError('Connection definition must stay under definitions/connections/.')
-    return path
-
+    return definition_file(selector, root)
 
 def load_connection(selector, root):
     path = connection_path(selector, root)

@@ -42,40 +42,47 @@ Alternatively, run `python3 dss_configure.py --test`; bootstrap re-launches with
 
 ## Definition files
 
-Examples live under `examples/<object>/`. Your instance-specific JSON lives under `definitions/<object>/local/` and is Git-ignored. Each object folder contains a README with setup commands:
+All examples and their instructions live under `examples/<object>/`. Your instance-specific JSON lives under `definitions/<object>/`. The **entire `/definitions/` directory is Git-ignored**; no examples or READMEs are tracked there.
 
 ```text
-examples/                         # All tracked examples
+examples/                         # Tracked templates and instructions
 ├── config.example.json
-├── connections/example-snowflake.json
-├── clusters/example-eks.json
-├── cgroups/example-cgroups-v2.json
+├── connections/
+│   ├── README.md
+│   └── example-snowflake.json
+├── clusters/
+│   ├── README.md
+│   └── example-eks.json
+├── cgroups/
+│   ├── README.md
+│   └── example-cgroups-v2.json
 └── fleet-manager/                # Optional FM setup-action examples
 
-definitions/                      # Instructions and your local files
-├── connections/README.md
-├── clusters/README.md
-└── cgroups/README.md
-# User JSON goes in each object's Git-ignored local/ directory.
+definitions/                      # Created locally; entirely Git-ignored
+├── connections/my-snowflake.json
+├── clusters/my-eks.json
+└── cgroups/cgroups-v2.json        # Optional override
 ```
 
-Copy the relevant example once, edit your local copy, then select it using `local/<filename>`. Future pulls update examples and instructions without modifying your local JSON. Existing `local/` definitions remain usable. See [connection instructions](definitions/connections/README.md), [cluster instructions](definitions/clusters/README.md), and [cgroup instructions](definitions/cgroups/README.md).
+Copy the relevant example once, edit your definition, then select it by filename (without a directory prefix). Future pulls update examples and instructions without modifying your definitions. See [connection instructions](examples/connections/README.md), [cluster instructions](examples/clusters/README.md), and [cgroup instructions](examples/cgroups/README.md).
+
+**Existing installations:** no user JSON is moved, rewritten, or deleted by this layout change. Older files under `definitions/<object>/local/` still work with existing `local/<name>` selectors. A bare name first checks `definitions/<object>/<name>.json`, then the older `local/` location if no direct file exists. If both exist, the direct file wins; use an explicit `local/<name>` selector to choose the older one. You can keep existing files where they are; moving them is optional. Existing Git-ignored `config.json` and runtime backups/logs are also unaffected.
 
 ## Add a connection from JSON
 
 ```bash
-mkdir -p definitions/connections/local
-cp examples/connections/example-snowflake.json definitions/connections/local/my-snowflake.json
+mkdir -p definitions/connections
+cp examples/connections/example-snowflake.json definitions/connections/my-snowflake.json
 # Edit your local JSON, then create the connection:
-python3 dss_configure.py --add-connection local/my-snowflake
+python3 dss_configure.py --add-connection my-snowflake
 ```
 
-The filename selects the definition; its `name` field is the actual connection name in DSS. A `.json` suffix is optional. The example converts the Ansible Snowflake body in the read-only reference folder, with a demo DSS connection name. Adjust its Snowflake host, database, warehouse, role, schema, and user for your account. Its password starts empty. See [definitions/connections/README.md](definitions/connections/README.md).
+The filename selects the definition; its `name` field is the actual connection name in DSS. A `.json` suffix is optional. The example converts the Ansible Snowflake body in the read-only reference folder, with a demo DSS connection name. Adjust its Snowflake host, database, warehouse, role, schema, and user for your account. Its password starts empty. See [examples/connections/README.md](examples/connections/README.md).
 
 ### Optional password prompt
 
 ```bash
-python3 dss_configure.py --add-connection local/my-snowflake --pass
+python3 dss_configure.py --add-connection my-snowflake --pass
 ```
 
 After checking API access and confirming that the connection does not exist, `--pass` asks for a hidden password, invokes `${data_dir}/bin/dku encrypt-password`, atomically saves the returned encrypted value into `params.password` in the selected JSON file with `0600` permissions, and creates the connection. Neither plaintext nor ciphertext is printed or logged. Encryption output and command arguments are captured without logging; like the native `dku` command, the plaintext is briefly passed as a process argument to that local utility.
@@ -89,7 +96,7 @@ Use `--pass` with your local copy, as shown above. It writes to whichever defini
 ```bash
 read -rsp 'Snowflake password: ' DSS_DEMO_SNOWFLAKE_PASSWORD; echo
 export DSS_DEMO_SNOWFLAKE_PASSWORD
-python3 dss_configure.py --add-connection local/my-snowflake --get-pass DSS_DEMO_SNOWFLAKE_PASSWORD
+python3 dss_configure.py --add-connection my-snowflake --get-pass DSS_DEMO_SNOWFLAKE_PASSWORD
 unset DSS_DEMO_SNOWFLAKE_PASSWORD
 ```
 
@@ -109,7 +116,7 @@ The task lists current connections to verify API access and check the name, call
 
 Copy a single entry from an exported connection definition or `connections.json` into a separate JSON file. Supply `name`, `type`, and `params`; optional create fields are `usableBy`, `allowedGroups`, and `description`. Do not pass the entire name-to-definition mapping. `creationTag` is ignored as generated metadata. Other top-level settings are rejected rather than silently discarded: the public SDK creation method does not accept them, and this initial task intentionally performs no follow-up modifications. Preserve security restrictions; do not strip unsupported restrictions merely to make an export load.
 
-Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/local/` (Git-ignored), then select them with `--add-connection local/my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
+Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/` (Git-ignored), then select them with `--add-connection my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
 
 ## Register an existing EKS cluster from JSON
 
@@ -118,10 +125,10 @@ The EKS plugin must already be installed. `--add-cluster` creates a DSS cluster 
 Use a private local definition to keep customer settings out of Git and avoid conflicts after pulls:
 
 ```bash
-mkdir -p definitions/clusters/local
-cp examples/clusters/example-eks.json definitions/clusters/local/my-eks.json
+mkdir -p definitions/clusters
+cp examples/clusters/example-eks.json definitions/clusters/my-eks.json
 # Edit the copied JSON for your existing AWS cluster and region.
-python3 dss_configure.py --add-cluster local/my-eks
+python3 dss_configure.py --add-cluster my-eks
 ```
 
 A `.json` suffix is optional. The filename selects the definition; its `name` is the DSS display name. `params.config.clusterId` is the **existing AWS EKS cluster name**, not a DSS identifier. The server-generated DSS identifier is returned in `cluster_id` after creation/read-back. The tracked example uses a demo DSS name, an example region, and a placeholder AWS name; edit them before use.
@@ -317,7 +324,7 @@ If `/etc/dataiku/<installid>/dataiku-boot.conf` is absent, the MUS helper can st
 
 DSS's native boot service creates/delegates the hierarchy and enables its controllers on the next explicit service start. The helper does not write arbitrary runtime `/sys` directories itself. If MUS is installed, it appends the delegated hierarchy (normally `/sys/fs/cgroup/DSS`) to its allowed directories without changing `[users]`. Without MUS, boot settings can still be prepared independently.
 
-`--configure-cgroups` verifies the delegated hierarchy, controller state, DSS-account write access, and memory budget. It reads `definitions/cgroups/local/cgroups-v2.json` if present, otherwise `examples/cgroups/example-cgroups-v2.json`, substituting the configured hierarchy and memory limit while preserving DSS `${user}` expressions. It updates only `cgroupSettings`; existing custom groups, unrelated limits, and other settings remain. Conflicting nonempty process placements, a different active cgroup version, or a different active mount point cause an abort, not an automatic migration. Missing/empty process placements receive defaults. `jobExecutionKernels` is intentionally not assigned by this template; tune Java/Jek memory separately. The configured budget is a local-workload limit, not a cap on all DSS/OS processes or remote executors.
+`--configure-cgroups` verifies the delegated hierarchy, controller state, DSS-account write access, and memory budget. It reads `definitions/cgroups/cgroups-v2.json` if present, then the older `definitions/cgroups/local/cgroups-v2.json` if present, otherwise `examples/cgroups/example-cgroups-v2.json`, substituting the configured hierarchy and memory limit while preserving DSS `${user}` expressions. It updates only `cgroupSettings`; existing custom groups, unrelated limits, and other settings remain. Conflicting nonempty process placements, a different active cgroup version, or a different active mount point cause an abort, not an automatic migration. Missing/empty process placements receive defaults. `jobExecutionKernels` is intentionally not assigned by this template; tune Java/Jek memory separately. The configured budget is a local-workload limit, not a cap on all DSS/OS processes or remote executors.
 
 ### Backups, logs, and recovery
 
@@ -360,11 +367,11 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `os/setup_mus.py`, `os/setup_cgroups.py`: explicit root entry points.
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
 - `examples/`: tracked JSON examples and the default cgroups template.
-- `definitions/cgroups/README.md`: cgroup template selection and optional local override instructions.
+- `examples/cgroups/README.md`: cgroup template selection and optional local override instructions.
 - `tasks/connections.py`: create-only connection task.
 - `tasks/clusters.py`: create-only existing-EKS registration, without Start/Attach.
-- `definitions/clusters/`: cluster JSON definitions; private `local/` files are ignored by Git.
-- `definitions/connections/`: connection JSON definitions; private `local/` files are ignored by Git.
+- `definitions/clusters/`: cluster JSON definitions; all files are local and ignored by Git.
+- `definitions/connections/`: connection JSON definitions; all files are local and ignored by Git.
 - `tests/`: offline tests with fake CLI/SDK; no live DSS calls.
 
 ## Offline verification

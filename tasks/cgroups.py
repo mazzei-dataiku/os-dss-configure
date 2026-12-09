@@ -69,12 +69,12 @@ def definition_path(project):
     """Use an operator's local template when present, otherwise the example."""
     project = Path(project).resolve()
     definitions = project / "definitions"
-    local = definitions / 'cgroups/local/cgroups-v2.json'
-    if local.exists() or local.is_symlink():
-        resolved = local.resolve()
-        if (definitions / 'cgroups').resolve() not in resolved.parents:
-            raise ConfigureError('Local cgroups definition must stay under definitions/cgroups/.')
-        return resolved
+    for local in (definitions / 'cgroups/cgroups-v2.json', definitions / 'cgroups/local/cgroups-v2.json'):
+        if local.exists() or local.is_symlink():
+            resolved = local.resolve()
+            if (definitions / 'cgroups').resolve() not in resolved.parents:
+                raise ConfigureError('Cgroups definition must stay under definitions/cgroups/.')
+            return resolved
     return project / 'examples/cgroups/example-cgroups-v2.json'
 
 

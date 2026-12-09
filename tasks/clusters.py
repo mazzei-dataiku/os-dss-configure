@@ -2,9 +2,9 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-import re
 
 from lib.config import ConfigureError
+from lib.definitions import definition_file
 from lib.settings import contains
 
 EKS_ATTACH_TYPE = 'pycluster_eks-clusters_attach-eks-cluster'
@@ -12,15 +12,7 @@ CREATE_FIELDS = {'name', 'type', 'architecture', 'params'}
 
 
 def cluster_path(selector, root):
-    if not re.fullmatch(r'(?:local/)?[A-Za-z0-9][A-Za-z0-9_.-]*', selector):
-        raise ConfigureError('Choose a cluster definition name, optionally prefixed with local/.')
-    root = Path(root).resolve()
-    name = selector if selector.endswith('.json') else selector + '.json'
-    path = (root / name).resolve()
-    if root not in path.parents:
-        raise ConfigureError('Cluster definition must stay under definitions/clusters/.')
-    return path
-
+    return definition_file(selector, root)
 
 def load_cluster(selector, root):
     try:

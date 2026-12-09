@@ -24,9 +24,9 @@ def build_parser():
     actions.add_argument("--test", action="store_true",
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
-                         help="Create from definitions/connections/DEFINITION.json (usually local/NAME); see that folder README.")
+                         help="Create from definitions/connections/DEFINITION.json; see examples/connections/README.md.")
     actions.add_argument("--add-cluster", metavar="DEFINITION",
-                         help="Register from definitions/clusters/DEFINITION.json (usually local/NAME); never Start/Attach.")
+                         help="Register from definitions/clusters/DEFINITION.json; never Start/Attach.")
     actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()

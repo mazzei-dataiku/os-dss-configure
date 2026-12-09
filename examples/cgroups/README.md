@@ -1,19 +1,19 @@
 # Cgroup definitions
 
-Example/default: `examples/cgroups/example-cgroups-v2.json`. Optional local override: `definitions/cgroups/local/cgroups-v2.json` (Git-ignored).
+Example/default: `examples/cgroups/example-cgroups-v2.json`. Optional local override: `definitions/cgroups/cgroups-v2.json` (Git-ignored).
 
 For the normal setup, choose your hierarchy and memory budget in `config.json`; no JSON copy is required. `--configure-cgroups` uses the example as its default placement template.
 
 If you need custom process placements or additional limits, copy the example once:
 
 ```bash
-mkdir -p definitions/cgroups/local
-cp examples/cgroups/example-cgroups-v2.json definitions/cgroups/local/cgroups-v2.json
+mkdir -p definitions/cgroups
+cp examples/cgroups/example-cgroups-v2.json definitions/cgroups/cgroups-v2.json
 # Edit the local template, retaining the placeholders where appropriate.
 python3 dss_configure.py --configure-cgroups
 ```
 
-The local override has a fixed filename: `cgroups-v2.json`. When it exists it is used in preference to the example; an invalid local file causes an error rather than silently falling back. Remove/rename the local override to return to the default example.
+The local override has a fixed filename: `cgroups-v2.json`. When it exists it is used in preference to the older `definitions/cgroups/local/cgroups-v2.json` and the example; an invalid local file causes an error rather than silently falling back. The older `local/` override remains supported and is left untouched. The example is used only when neither override exists.
 
 `__CGROUP_ROOT__`, `__CGROUP_NAME__`, and `__MEMORY_LIMIT__` are substituted from `config.json`. DSS `${user}` expressions remain intact. Templates support cgroups v2 only. Existing conflicting placements cause an abort; custom overrides do not authorize automatic migration of existing placements.
 

@@ -12,7 +12,7 @@ class CgroupDefinitionSelectionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name).resolve()
-        self.local = self.project / 'definitions/cgroups/local/cgroups-v2.json'
+        self.local = self.project / 'definitions/cgroups/cgroups-v2.json'
         self.local.parent.mkdir(parents=True)
 
     def test_default_uses_top_level_example_without_creating_local_file(self):
@@ -23,6 +23,21 @@ class CgroupDefinitionSelectionTests(unittest.TestCase):
         self.local.write_text('operator-owned template')
         self.assertEqual(definition_path(self.project), self.local)
         self.assertEqual(self.local.read_text(), 'operator-owned template')
+
+    def test_legacy_cgroups_override_is_preserved_and_used(self):
+        legacy = self.local.parent / 'local/cgroups-v2.json'
+        legacy.parent.mkdir()
+        legacy.write_text('legacy config')
+        self.assertEqual(definition_path(self.project), legacy)
+        self.assertEqual(legacy.read_text(), 'legacy config')
+
+    def test_flat_cgroups_override_takes_precedence_without_altering_legacy(self):
+        legacy = self.local.parent / 'local/cgroups-v2.json'
+        legacy.parent.mkdir()
+        legacy.write_text('legacy config')
+        self.local.write_text('new config')
+        self.assertEqual(definition_path(self.project), self.local)
+        self.assertEqual(legacy.read_text(), 'legacy config')
 
     def test_symlink_cannot_escape_object_directory(self):
         outside = self.project / 'outside.json'

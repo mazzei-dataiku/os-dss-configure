@@ -312,10 +312,10 @@ class DSSClient:
                 env['DSS_TEST_PASSWORD'] = env_value
             else:
                 env.pop('DSS_TEST_PASSWORD', None)
-            local = toolkit / 'definitions/connections/local'
+            local = toolkit / 'definitions/connections'
             local.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(toolkit / 'examples/connections/example-snowflake.json', local / 'demo-snowflake.json')
-            arguments = ['--add-connection', 'local/demo-snowflake'] if add else ['--test']
+            arguments = ['--add-connection', 'demo-snowflake'] if add else ['--test']
             command = [sys.executable, str(toolkit / 'dss_configure.py'), *arguments]
             if from_env:
                 command += ['--get-pass', 'DSS_TEST_PASSWORD']
@@ -332,7 +332,7 @@ class DSSClient:
             self.assertNotIn('offline-secret', logs)
             self.assertNotIn('prompt-secret-value', logs + result.stdout + result.stderr)
             if (prompt or from_env) and not existing and result.returncode == 0:
-                saved = json.loads((toolkit / 'definitions/connections/local/demo-snowflake.json').read_text())
+                saved = json.loads((toolkit / 'definitions/connections/demo-snowflake.json').read_text())
                 self.assertEqual(saved['params']['password'], 'e:AES:offline-encrypted')
             self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)
             self.assertEqual(Path(log_path).parent.stat().st_mode & 0o777, 0o700)
