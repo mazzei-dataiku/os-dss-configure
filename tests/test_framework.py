@@ -9,12 +9,13 @@ import shutil
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 import dss_configure
 from lib.auth import parse_key, temporary_admin_key
 from lib.config import Config, ConfigureError, load_config
 from lib.runlog import redact
+from tasks.connections import add_connection, load_connection
 
 
 class HelpTests(unittest.TestCase):
@@ -113,8 +114,67 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.python_paths, ('/other/python',))
 
 
+class ConnectionTests(unittest.TestCase):
+    def test_demo_load_resolves_only_explicit_env_references(self):
+        with patch.dict(os.environ, DSS_DEMO_SNOWFLAKE_PASSWORD='private-demo'):
+            body = load_connection('dss-configure-demo-snowflake', Path(dss_configure.__file__).parent / 'definitions/connections')
+        self.assertEqual(body['params']['password'], 'private-demo')
+        self.assertEqual(body['params']['namingRule']['tableNameDatasetNamePrefix'], '${projectKey}_')
+
+    def test_missing_secret_stops_before_dss(self):
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(ConfigureError):
+            load_connection('dss-configure-demo-snowflake', Path(dss_configure.__file__).parent / 'definitions/connections')
+
+    def test_traversal_rejected(self):
+        with self.assertRaises(ConfigureError):
+            load_connection('../outside', '/tmp')
+
+    def test_exported_metadata_ignored_but_unsupported_fields_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'entry.json'
+            body = {'name': 'demo', 'type': 'Snowflake', 'params': {}, 'creationTag': {'id': 'old'}}
+            path.write_text(json.dumps(body))
+            self.assertNotIn('creationTag', load_connection('entry', root))
+            body['allowWrite'] = False
+            path.write_text(json.dumps(body))
+            with self.assertRaisesRegex(ConfigureError, 'unsupported'):
+                load_connection('entry', root)
+
+    def test_encrypted_export_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'entry.json').write_text(json.dumps({'name': 'demo', 'type': 'Snowflake', 'params': {'password': 'e:AES:example'}}))
+            with self.assertRaisesRegex(ConfigureError, 'encrypted'):
+                load_connection('entry', root)
+
+    def test_existing_never_created_modified_or_deleted(self):
+        client = MagicMock()
+        client.list_connections.return_value = {'demo': {}}
+        with self.assertRaisesRegex(ConfigureError, 'already exists'):
+            add_connection(client, {'name': 'demo', 'type': 'Snowflake', 'params': {}})
+        client.create_connection.assert_not_called()
+        client.get_connection.assert_not_called()
+
+    def test_permission_error_is_not_absence(self):
+        client = MagicMock()
+        client.list_connections.side_effect = RuntimeError('forbidden')
+        with self.assertRaises(RuntimeError):
+            add_connection(client, {'name': 'demo', 'type': 'Snowflake', 'params': {}})
+        client.create_connection.assert_not_called()
+
+    def test_create_once_and_read_back_without_save(self):
+        client = MagicMock()
+        client.list_connections.return_value = {}
+        client.get_connection.return_value.get_settings.return_value.get_raw.return_value = {'type': 'Snowflake'}
+        body = {'name': 'demo', 'type': 'Snowflake', 'params': {}, 'usableBy': 'ALLOWED', 'allowedGroups': ['administrators']}
+        self.assertEqual(add_connection(client, body)['status'], 'created')
+        self.assertEqual(client.create_connection.call_args.kwargs['allowed_groups'], ['administrators'])
+        client.create_connection.assert_called_once()
+        client.get_connection.return_value.get_settings.return_value.save.assert_not_called()
+        client.get_connection.return_value.delete.assert_not_called()
+
+
 class OfflineIntegrationTests(unittest.TestCase):
-    def invoke(self, fail=False, cleanup_fail=False, wrapper=False):
+    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             data = root / 'data'
@@ -142,6 +202,17 @@ class DSSClient:
     def __init__(self, url, key):
         assert url == 'http://localhost:12345'
         assert key == 'offline-secret'
+    def list_connections(self):
+        return {'dss-configure-demo-snowflake': {}} if os.environ.get('TEST_EXISTING') == '1' else {}
+    def create_connection(self, **body):
+        assert body['params']['password'] == 'connection-password-must-not-leak'
+        with open(os.environ['TEST_TRACE'], 'a') as f:
+            f.write('connection-created\\n')
+    def get_connection(self, name):
+        class Connection:
+            def get_settings(self): return self
+            def get_raw(self): return {'type': 'Snowflake'}
+        return Connection()
     def get_instance_info(self):
         if os.environ.get('TEST_API_FAIL') == '1':
             raise RuntimeError('offline-secret')
@@ -157,13 +228,15 @@ class DSSClient:
                 (data / 'bin/python').chmod(0o700)
                 interpreter = None
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
-            env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), PYTHONDONTWRITEBYTECODE='1')
-            result = subprocess.run([sys.executable, str(toolkit / 'dss_configure.py'), '--test'], capture_output=True, text=True, env=env)
+            env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), TEST_EXISTING=str(int(existing)), DSS_DEMO_SNOWFLAKE_PASSWORD='connection-password-must-not-leak', PYTHONDONTWRITEBYTECODE='1')
+            arguments = ['--add-connection', 'dss-configure-demo-snowflake'] if add else ['--test']
+            result = subprocess.run([sys.executable, str(toolkit / 'dss_configure.py'), *arguments], capture_output=True, text=True, env=env)
             log_messages = [line for line in result.stderr.splitlines() if line.startswith('Run log: ')]
             self.assertEqual(len(log_messages), 1, result.stderr)
             log_path = log_messages[0][len('Run log: '):]
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)
+            self.assertNotIn('connection-password-must-not-leak', logs + result.stdout + result.stderr)
             self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)
             self.assertEqual(Path(log_path).parent.stat().st_mode & 0o777, 0o700)
             events = [json.loads(line) for line in logs.splitlines()]
@@ -178,6 +251,18 @@ class DSSClient:
                 self.assertEqual(error['error_type'], 'RuntimeError')
                 self.assertTrue(error['frames'])
             return result, trace.read_text().splitlines()
+
+    def test_create_connection_end_to_end_and_cleanup(self):
+        result, trace = self.invoke(add=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['connection'], 'dss-configure-demo-snowflake')
+        self.assertEqual(trace, ['api-key-create', 'connection-created', 'api-key-delete'])
+
+    def test_existing_connection_end_to_end_is_unchanged(self):
+        result, trace = self.invoke(add=True, existing=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('already exists', result.stderr)
+        self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
 
     def test_full_cli_discovery_key_client_info_cleanup(self):
         result, trace = self.invoke()

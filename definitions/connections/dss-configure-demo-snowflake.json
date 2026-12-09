@@ -1,0 +1,23 @@
+{
+  "name": "dss-configure-demo-snowflake",
+  "type": "Snowflake",
+  "description": "Demo connection created by DSS Configure",
+  "usableBy": "ALL",
+  "allowedGroups": [],
+  "params": {
+    "namingRule": {
+      "tableNameDatasetNamePrefix": "${projectKey}_"
+    },
+    "driverMode": "MANAGED",
+    "properties": [],
+    "dkuProperties": [],
+    "authType": "PASSWORD",
+    "host": "om43152.us-east-1.snowflakecomputing.com",
+    "db": "FEDEMO",
+    "warehouse": "FEDEMO",
+    "role": "FEDEMO",
+    "defaultSchema": "PUBLIC",
+    "user": "FEDEMO",
+    "password": "${env:DSS_DEMO_SNOWFLAKE_PASSWORD}"
+  }
+}
