@@ -53,6 +53,9 @@ examples/                         # Tracked templates and instructions
 ├── clusters/
 │   ├── README.md
 │   └── example-eks.json
+├── plugins/
+│   ├── README.md
+│   └── example-install-list.json
 ├── cgroups/
 │   ├── README.md
 │   └── example-cgroups-v2.json
@@ -61,10 +64,11 @@ examples/                         # Tracked templates and instructions
 definitions/                      # Created locally; entirely Git-ignored
 ├── connections/my-snowflake.json
 ├── clusters/my-eks.json
+├── plugins/install_list.json
 └── cgroups/cgroups-v2.json        # Optional override
 ```
 
-Copy the relevant example once, edit your definition, then select it by filename (without a directory prefix). Future pulls update examples and instructions without modifying your definitions. See [connection instructions](examples/connections/README.md), [cluster instructions](examples/clusters/README.md), and [cgroup instructions](examples/cgroups/README.md).
+Copy the relevant example once, edit your definition, then select it by filename (without a directory prefix). Future pulls update examples and instructions without modifying your definitions. See [connection instructions](examples/connections/README.md), [cluster instructions](examples/clusters/README.md), [cgroup instructions](examples/cgroups/README.md), and [plugin instructions](examples/plugins/README.md).
 
 **Existing installations:** no user JSON is moved, rewritten, or deleted by this layout change. Older files under `definitions/<object>/local/` still work with existing `local/<name>` selectors. A bare name first checks `definitions/<object>/<name>.json`, then the older `local/` location if no direct file exists. If both exist, the direct file wins; use an explicit `local/<name>` selector to choose the older one. You can keep existing files where they are; moving them is optional. Existing Git-ignored `config.json` and runtime backups/logs are also unaffected.
 
@@ -117,6 +121,38 @@ The task lists current connections to verify API access and check the name, call
 Copy a single entry from an exported connection definition or `connections.json` into a separate JSON file. Supply `name`, `type`, and `params`; optional create fields are `usableBy`, `allowedGroups`, and `description`. Do not pass the entire name-to-definition mapping. `creationTag` is ignored as generated metadata. Other top-level settings are rejected rather than silently discarded: the public SDK creation method does not accept them, and this initial task intentionally performs no follow-up modifications. Preserve security restrictions; do not strip unsupported restrictions merely to make an export load.
 
 Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/` (Git-ignored), then select them with `--add-connection my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
+
+## Ensure plugins are installed
+
+Keep a single local list in `definitions/plugins/install_list.json`:
+
+```bash
+mkdir -p definitions/plugins
+cp -n examples/plugins/example-install-list.json definitions/plugins/install_list.json
+# Edit the array of plugin IDs, then run as the DSS Linux account:
+python3 dss_configure.py --install-plugins
+```
+
+```json
+[
+  "agent-hub",
+  "eks-clusters"
+]
+```
+
+The file must be a JSON array of plugin IDs, not display names, URLs, objects, or plugin settings. Duplicate IDs are processed once in order. An empty list does not connect to DSS or create an API key. The entire definitions directory stays Git-ignored.
+
+For each ID, the command checks the installed list and installs a missing plugin from the Dataiku store, waiting for its asynchronous task and verifying that the plugin appears afterward. Existing plugins—including development plugins—are retained without update/reinstallation. No version upgrade, deletion, or plugin preset/configuration setup is performed.
+
+When a plugin already has `codeEnvName`, the assignment is preserved without rebuilding or checking the health of that environment. Otherwise the command determines whether a managed code environment is declared, using read-only inspection of the local plugin's `code-env/python` or `code-env/R` descriptor, with API metadata as a fallback. If one is required it calls `plugin.create_code_env()`, honoring the declared Conda flag and allowing DSS to select the plugin's default interpreter. It waits for creation, then sets and saves only the code-environment assignment and reads it back. **This necessary environment assignment is the only plugin setting the command changes**; fresh presets, permissions, and unrelated settings are retained. A private settings backup is saved under `${data_dir}/local/dss_configure/backups/` before assignment.
+
+Already installed plugins with a missing environment assignment are handled too. A plugin without a managed environment needs no environment build. Failure to inspect descriptors is reported rather than silently treated as no environment required. A concurrently selected environment is preserved; a newly created unassigned environment is not deleted automatically.
+
+Plugin/env builds can take several minutes and require compatible Python/R interpreters, Conda if specified, and access to the store/package repositories. The command does not install system interpreters or repair existing environments. It uses the SDK's asynchronous wait API; `command_timeout` is not an overall build deadline. Run logs record each stage, task ID when available, and per-plugin results without dumping presets, raw task output, package-repository URLs, or credentials. Known package/interpreter/trust failures get diagnostic hints; inspect the Plugins GUI/task logs for exact details.
+
+Independent list items continue after a failure. The final JSON contains each plugin's installation/env result and a `failed` count; any failure returns nonzero after API-key cleanup. Completed installs remain installed. An uncertain install/build/save or interruption may leave work running or an unassigned code environment; inspect DSS before retrying. No automatic retry, rollback, uninstall, or environment deletion is performed. Repeating a successful run skips installed plugins and assigned environments.
+
+See [plugin examples and instructions](examples/plugins/README.md) and [Dataiku plugin/code-environment API workflow](https://developer.dataiku.com/latest/concepts-and-examples/plugins.html). No live plugin or package installations were performed during development.
 
 ## Register an existing EKS cluster from JSON
 
@@ -388,6 +424,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
 - `examples/`: tracked JSON examples and the default cgroups template.
 - `examples/cgroups/README.md`: cgroup template selection and optional local override instructions.
+- `tasks/plugins.py`: store installation and required managed code-environment assignment from a local ID list.
+- `examples/plugins/README.md`: plugin list setup and execution instructions.
 - `tasks/connections.py`: create-only connection task.
 - `tasks/clusters.py`: existing-EKS registration and a separate guarded Start/Attach attempt.
 - `lib/cluster_diagnostics.py`: allowlisted provider-error categories and operator guidance.

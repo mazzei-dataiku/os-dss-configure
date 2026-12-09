@@ -13,6 +13,7 @@ from lib.config import ConfigureError, load_config
 from tasks.mus import configure_mus
 from tasks.cgroups import configure_cgroups, definition_path as cgroups_definition_path
 from lib.runlog import RunLog, error_summary
+from tasks.plugins import install_plugins, load_install_list
 from tasks.clusters import register_and_attach, load_cluster, attach_cluster
 from tasks.connections import add_connection, load_connection, connection_path
 from lib.passwords import prompt_encrypt_save, environment_password
@@ -29,6 +30,8 @@ def build_parser():
                          help="Register from definitions/clusters/DEFINITION.json, then try attachment once; attach failures warn.")
     actions.add_argument("--attach-cluster", metavar="CLUSTER_ID",
                          help="Try Start/Attach once on a registered existing-EKS definition, using its current DSS settings.")
+    actions.add_argument("--install-plugins", action="store_true",
+                         help="Ensure plugins from definitions/plugins/install_list.json and their required code environments are installed.")
     actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
@@ -54,6 +57,15 @@ def run(args, log):
             stage = 'cluster definition loading'
             log.record('step', stage=stage, definition=args.add_cluster)
             definition = load_cluster(args.add_cluster, Path(__file__).resolve().parent / 'definitions/clusters')
+        elif args.install_plugins:
+            stage = 'plugin install list loading'
+            log.record('step', stage=stage)
+            definition = load_install_list(Path(__file__).resolve().parent / 'definitions/plugins')
+            if not definition:
+                result = {'status': 'completed', 'failed': 0, 'plugins': []}
+                log.record('result', result=result)
+                print(json.dumps(result, indent=2))
+                return 0
         stage = 'DSS runtime bootstrap'
         log.record('step', stage=stage, data_dir=str(config.data_dir), interpreter=str(config.interpreter))
         runtime = bootstrap(config)
@@ -64,7 +76,7 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'connection creation')
+                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'plugin installation' if args.install_plugins else 'connection creation')
                 log.record('step', stage=stage)
                 if args.test:
                     result = client.get_instance_info().raw
@@ -74,6 +86,8 @@ def run(args, log):
                     result = configure_cgroups(client, config, cgroups_definition_path(Path(__file__).resolve().parent))
                 elif args.add_cluster:
                     result = register_and_attach(client, definition, log, timeout=config.command_timeout)
+                elif args.install_plugins:
+                    result = install_plugins(client, config, definition, log)
                 elif args.attach_cluster:
                     result = attach_cluster(client, args.attach_cluster, log, timeout=config.command_timeout)
                 else:
@@ -100,6 +114,9 @@ def run(args, log):
             print('WARNING: ' + result['warning']['reason'], file=sys.stderr)
             if args.attach_cluster:
                 return 1
+        if args.install_plugins and result.get('failed'):
+            print('WARNING: Some plugins or code environments failed. Review the per-plugin diagnostics in this run log and the Plugins GUI.', file=sys.stderr)
+            return 1
         return 0
     except ConfigureError as error:
         log.failure(error, stage)
