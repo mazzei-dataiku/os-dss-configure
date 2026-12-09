@@ -159,7 +159,9 @@ class DSSClient:
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
             env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), PYTHONDONTWRITEBYTECODE='1')
             result = subprocess.run([sys.executable, str(toolkit / 'dss_configure.py'), '--test'], capture_output=True, text=True, env=env)
-            log_path = next(line[len('Run log: '):] for line in result.stderr.splitlines() if line.startswith('Run log: '))
+            log_messages = [line for line in result.stderr.splitlines() if line.startswith('Run log: ')]
+            self.assertEqual(len(log_messages), 1, result.stderr)
+            log_path = log_messages[0][len('Run log: '):]
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)
             self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)

@@ -2,6 +2,7 @@
 """Local DSS configuration entry point. No API operations occur on import."""
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -72,7 +73,9 @@ def main(argv=None):
     except OSError:
         print('ERROR: Cannot create a private run log in the toolkit logs/ directory; check ownership and permissions.', file=sys.stderr)
         return 1
-    print('Run log: ' + str(log.path), file=sys.stderr)
+    if os.environ.get('DSS_CONFIGURE_LOG_ANNOUNCED') != str(log.path):
+        print('Run log: ' + str(log.path), file=sys.stderr, flush=True)
+        os.environ['DSS_CONFIGURE_LOG_ANNOUNCED'] = str(log.path)
     status = 1
     try:
         status = run(log)
