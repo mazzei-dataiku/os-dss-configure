@@ -17,6 +17,7 @@ from tasks.docker import build_base_image, load_image
 from tasks.plugins import install_plugins, load_install_list
 from tasks.clusters import register_and_attach, load_cluster, attach_cluster
 from tasks.connections import add_connection, load_connection, connection_path
+from tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential
 from lib.passwords import prompt_encrypt_save, environment_password
 
 
@@ -27,6 +28,8 @@ def build_parser():
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
                          help="Create from definitions/connections/DEFINITION.json; see examples/connections/README.md.")
+    actions.add_argument("--add-messaging-channel", metavar="DEFINITION",
+                         help="Create a messaging channel from definitions/messaging_channels/DEFINITION.json; see examples/messaging_channels/README.md.")
     actions.add_argument("--add-cluster", metavar="DEFINITION",
                          help="Register from definitions/clusters/DEFINITION.json, then try attachment once; attach failures warn.")
     actions.add_argument("--attach-cluster", metavar="CLUSTER_ID",
@@ -39,9 +42,9 @@ def build_parser():
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
     passwords.add_argument("--pass", dest="prompt_password", action="store_true",
-                        help="Prompt, encrypt with local DSS, and save params.password in the selected JSON before creation.")
+                        help="Connection: encrypt/save prompted password; messaging channel: prompt for this creation only, without saving.")
     passwords.add_argument("--get-pass", dest="password_env", metavar="ENV_VARIABLE",
-                           help="Read password from an exported variable, encrypt it, and save it in the selected JSON.")
+                           help="Read an exported password variable; connection: encrypt/save; messaging channel: use without saving.")
     return parser
 
 
@@ -56,6 +59,10 @@ def run(args, log):
             stage = 'connection definition loading'
             log.record('step', stage=stage, definition=args.add_connection)
             definition = load_connection(args.add_connection, definitions_dir)
+        elif args.add_messaging_channel:
+            stage = 'messaging channel definition loading'
+            log.record('step', stage=stage, definition=args.add_messaging_channel)
+            definition = load_channel(args.add_messaging_channel, Path(__file__).resolve().parent / 'definitions/messaging_channels')
         elif args.add_cluster:
             stage = 'cluster definition loading'
             log.record('step', stage=stage, definition=args.add_cluster)
@@ -90,10 +97,17 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'plugin installation' if args.install_plugins else 'connection creation')
+                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'plugin installation' if args.install_plugins else 'messaging channel creation' if args.add_messaging_channel else 'connection creation')
                 log.record('step', stage=stage)
                 if args.test:
                     result = client.get_instance_info().raw
+                elif args.add_messaging_channel:
+                    password_provider = None
+                    if args.password_env:
+                        password_provider = lambda: environment_password(args.password_env)
+                    elif args.prompt_password:
+                        password_provider = lambda: prompt_channel_credential(definition['channel_type'])
+                    result = add_channel(client, definition, password_provider=password_provider)
                 elif args.configure_mus:
                     result = configure_mus(client, config)
                 elif args.configure_cgroups:
@@ -152,8 +166,8 @@ def main(argv=None):
         parser.print_help()
         return 0
     args = parser.parse_args(argv)
-    if (args.prompt_password or args.password_env) and not args.add_connection:
-        parser.error("--pass and --get-pass require --add-connection")
+    if (args.prompt_password or args.password_env) and not (args.add_connection or args.add_messaging_channel):
+        parser.error("--pass and --get-pass require --add-connection or --add-messaging-channel")
     try:
         log = RunLog(Path(__file__).resolve().parent, argv)
     except OSError:

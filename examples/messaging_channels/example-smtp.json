@@ -1,0 +1,15 @@
+{
+  "channel_type": "smtp",
+  "channel_id": "dss-configure-demo-smtp",
+  "channel_configuration": {
+    "useCurrentUserAsSender": false,
+    "sender": "dataiku@example.com",
+    "authorizedDomain": "example.com",
+    "host": "smtp.example.com",
+    "port": 587,
+    "useSSL": false,
+    "useTLS": true,
+    "login": "dataiku-service",
+    "password": ""
+  }
+}

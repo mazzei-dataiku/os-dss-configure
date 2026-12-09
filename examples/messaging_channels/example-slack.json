@@ -1,0 +1,9 @@
+{
+  "channel_type": "slack",
+  "channel_id": "dss-configure-demo-slack",
+  "channel_configuration": {
+    "useProxy": false,
+    "mode": "WEBHOOK",
+    "webhookUrl": ""
+  }
+}

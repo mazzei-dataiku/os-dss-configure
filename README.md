@@ -50,6 +50,9 @@ examples/                         # Tracked templates and instructions
 ├── connections/
 │   ├── README.md
 │   └── example-snowflake.json
+├── messaging_channels/
+│   ├── README.md
+│   └── example-smtp.json         # Also Teams and Slack webhook examples
 ├── clusters/
 │   ├── README.md
 │   └── example-eks.json
@@ -66,6 +69,7 @@ examples/                         # Tracked templates and instructions
 
 definitions/                      # Created locally; entirely Git-ignored
 ├── connections/my-snowflake.json
+├── messaging_channels/corporate-smtp.json
 ├── clusters/my-eks.json
 ├── docker/exec-base-python.json
 ├── docker/exec-base-r.json
@@ -179,6 +183,16 @@ Plugin/env builds can take several minutes and require compatible Python/R inter
 Independent list items continue after a failure. The final JSON contains each plugin's installation/env result and a `failed` count; any failure returns nonzero after API-key cleanup. Completed installs remain installed. An uncertain install/build/save or interruption may leave work running or an unassigned code environment; inspect DSS before retrying. No automatic retry, rollback, uninstall, or environment deletion is performed. Repeating a successful run skips installed plugins and assigned environments.
 
 See [plugin examples and instructions](examples/plugins/README.md) and [Dataiku plugin/code-environment API workflow](https://developer.dataiku.com/latest/concepts-and-examples/plugins.html). No live plugin or package installations were performed during development.
+
+## Create messaging channels from JSON
+
+Copy one of the [SMTP, Teams, or Slack examples](examples/messaging_channels/README.md) into `definitions/messaging_channels/`, edit it, then run:
+
+```bash
+python3 dss_configure.py --add-messaging-channel corporate-smtp --pass
+```
+
+`--pass` prompts for the SMTP password or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Messaging credentials supplied through these flags are used in memory and not written to JSON. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
 
 ## Register an existing EKS cluster from JSON
 
@@ -455,6 +469,7 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `tasks/plugins.py`: store installation and required managed code-environment assignment from a local ID list.
 - `examples/plugins/README.md`: plugin list setup and execution instructions.
 - `tasks/connections.py`: create-only connection task.
+- `tasks/messaging_channels.py`: create-only SMTP, Teams, and Slack webhook channels.
 - `tasks/clusters.py`: existing-EKS registration and a separate guarded Start/Attach attempt.
 - `lib/cluster_diagnostics.py`: allowlisted provider-error categories and operator guidance.
 - `definitions/clusters/`: cluster JSON definitions; all files are local and ignored by Git.

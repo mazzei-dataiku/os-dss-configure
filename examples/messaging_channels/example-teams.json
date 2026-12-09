@@ -1,0 +1,9 @@
+{
+  "channel_type": "msft-teams",
+  "channel_id": "dss-configure-demo-teams",
+  "channel_configuration": {
+    "useProxy": false,
+    "webhookType": "WORKFLOWS",
+    "webhookUrl": ""
+  }
+}
