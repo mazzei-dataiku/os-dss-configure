@@ -1,5 +1,13 @@
 # Build DSS base images
 
+To prepare missing local definitions and display edit/run instructions automatically:
+
+```bash
+python3 dss_configure.py --enable docker
+```
+
+Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
+
 Examples live here. Copy definitions to `definitions/docker/` (entirely Git-ignored). Run builds as the non-root DSS Linux account with Docker access; no DSS API key, sudo, or systemctl operation is used. DSS itself need not be running.
 
 From the toolkit root:

@@ -1,5 +1,13 @@
 # Cgroup definitions
 
+To prepare missing local definitions and display edit/run instructions automatically:
+
+```bash
+python3 dss_configure.py --enable cgroups
+```
+
+Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
+
 Example/default: `examples/cgroups/example-cgroups-v2.json`. Optional local override: `definitions/cgroups/cgroups-v2.json` (Git-ignored).
 
 For the normal setup, choose your hierarchy and memory budget in `config.json`; no JSON copy is required. `--configure-cgroups` uses the example as its default placement template.

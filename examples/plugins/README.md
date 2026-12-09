@@ -1,5 +1,13 @@
 # Install plugins from a list
 
+To prepare missing local definitions and display edit/run instructions automatically:
+
+```bash
+python3 dss_configure.py --enable plugins
+```
+
+Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
+
 Example: `examples/plugins/example-install-list.json`. Your list: `definitions/plugins/install_list.json` (Git-ignored).
 
 From the toolkit root, as the DSS Linux account, with DSS running:

@@ -1,5 +1,13 @@
 # Messaging channel definitions
 
+To prepare missing local definitions and display edit/run instructions automatically:
+
+```bash
+python3 dss_configure.py --enable messaging-channels
+```
+
+Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
+
 Tracked examples live here. Private JSON files go under `definitions/messaging_channels/`, which is entirely Git-ignored. Run as the DSS Linux account while DSS is available.
 
 ## SMTP email

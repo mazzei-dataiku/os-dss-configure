@@ -20,12 +20,14 @@ from tasks.connections import add_connection, load_connection, connection_path
 from tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential, CREDENTIAL_FIELDS
 from lib.definitions import definition_file
 from tasks.runtime_configs import load_runtime_definitions, configure_runtime
+from lib.feature_setup import FEATURES, enable_feature
 from lib.passwords import prompt_encrypt_save, environment_password
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description="Use a temporary admin key for local DSS administration.")
+    parser = argparse.ArgumentParser(description="Prepare local definitions or administer local DSS using a temporary admin key.")
     actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--enable", choices=FEATURES, metavar="FEATURE", help="Prepare missing local JSON examples and print edit/run hints; no DSS/API/config prerequisite. Choices: " + ", ".join(FEATURES))
     actions.add_argument("--test", action="store_true",
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
@@ -189,6 +191,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if (args.prompt_password or args.password_env) and not (args.add_connection or args.add_messaging_channel):
         parser.error("--pass and --get-pass require --add-connection or --add-messaging-channel")
+    if args.enable:
+        try:
+            enable_feature(args.enable, Path(__file__).resolve().parent)
+            return 0
+        except ConfigureError as error:
+            print('ERROR: ' + str(error), file=sys.stderr)
+        except OSError:
+            print('ERROR: Cannot prepare local definitions; check filesystem permissions. Existing files were not overwritten. Rerun to complete any missing copies.', file=sys.stderr)
+        except KeyboardInterrupt:
+            print('ERROR: Feature setup interrupted; existing files were not overwritten. Rerun to complete missing copies.', file=sys.stderr)
+        return 1
     try:
         log = RunLog(Path(__file__).resolve().parent, argv)
     except OSError:

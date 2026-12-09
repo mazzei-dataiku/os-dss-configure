@@ -1,6 +1,6 @@
 # DSS Configure
 
-A small Python CLI for local DSS administration. Runs as the Linux owner of the DSS data directory, uses DSS-provided Python/libraries, and creates one temporary admin API key per invocation. No key is cached or written to configuration files.
+A small Python CLI for local DSS administration. Runs as the Linux owner of the DSS data directory, uses DSS-provided Python/libraries, and creates one temporary admin API key for each API invocation. No key is cached or written to configuration files.
 
 ## Configure
 
@@ -39,6 +39,50 @@ Run from this toolkit directory as the DSS service account:
 Alternatively, run `python3 dss_configure.py --test`; bootstrap re-launches with the configured DSS interpreter if needed. The script always reads `config.json` beside `dss_configure.py`. No additional Python packages are installed.
 
 `--test` creates a temporary key, constructs `dataikuapi.DSSClient`, calls `client.get_instance_info().raw`, closes the HTTP session, and deletes the key. It prints the instance information as JSON only after successful cleanup. It does not change connections. Creating/deleting the key does change DSS authentication state.
+
+## Prepare a feature's local definitions
+
+Use `--enable FEATURE` to replace the manual mkdir/copy steps:
+
+```bash
+git pull
+python3 dss_configure.py --enable messaging-channels
+# Follow the printed vi/configuration/run instructions.
+```
+
+For example, messaging-channel setup creates missing private JSON under `definitions/messaging_channels/` and prints:
+
+```bash
+vi definitions/messaging_channels/corporate-smtp.json
+python3 dss_configure.py --add-messaging-channel corporate-smtp --pass
+```
+
+It also prepares Teams/Slack examples and shows their edit/run commands. Choose the channel(s) you need; no channel is created merely by enabling the feature.
+
+| Feature | Local definitions / next action |
+|---|---|
+| `connections` | Snowflake example as `definitions/connections/my-snowflake.json`; edit and run `--add-connection`. |
+| `messaging-channels` | SMTP, Teams, and Slack JSON; edit and run the selected `--add-messaging-channel`. |
+| `clusters` | Existing EKS attachment example as `definitions/clusters/my-eks.json`; edit and run `--add-cluster`. |
+| `plugins` | `definitions/plugins/install_list.json`; edit and run `--install-plugins`. |
+| `docker` | Seven named base-image examples; choose the `--build-base-image` commands you need. |
+| `containers` | Shared settings, image build, and non-GPU/GPU execution definitions; review and run `--configure-containers`. |
+| `spark` | Shared settings, image build, and Spark execution definitions; review and run `--configure-spark`. |
+| `cgroups` | Optional `definitions/cgroups/cgroups-v2.json` override; prints OS preparation, memory-budget, and API hints. |
+| `mus` | Prints config/root/service-account setup instructions; no separate MUS definition JSON is needed. |
+
+For example:
+
+```bash
+python3 dss_configure.py --enable containers
+python3 dss_configure.py --enable spark
+```
+
+The helper can run before `config.json` or DSS is available. It does not bootstrap DSS Python, create an API key, call DSS, or create a run log. It copies tracked JSON templates only, with new directories `0700` and new files `0600`; READMEs remain under `examples/`. It prints `Created`/`Kept` paths and the feature README location without displaying configuration contents. Local objects still contain demo IDs/dummy values until edited. Printed commands are instructions, never executed automatically.
+
+Existing files are never overwritten, even if they contain invalid JSON or older values. Where the existing loader supports legacy `local/` files, a matching legacy file is kept and used in the hints instead of creating a flat file that shadows it. Symlinked definition paths and file/directory collisions are refused. New files are published atomically without replacing a concurrently created file. If setup is interrupted or a filesystem error occurs after some copies, rerun it to complete missing copies.
+
+After a pull, rerunning `--enable FEATURE` adds missing examples but does not merge new fields into existing local files. Review tracked example changes manually when updating an existing definition. An enabled feature means local templates are prepared; applying DSS settings is always the separate printed command. The existing manual mkdir/copy workflow remains valid.
 
 ## Definition files
 
@@ -458,7 +502,7 @@ References: [Dataiku MUS/UIF initial setup](https://doc.dataiku.com/dss/latest/u
 
 No arguments displays help and exits successfully. `-h`/`--help` also displays help. Neither creates logs, loads configuration, or connects to DSS. Invalid arguments are rejected before logging starts.
 
-Each task invocation creates a private JSON-lines file in `logs/`, named with a UTC timestamp and a unique ID. The CLI prints its path to stderr once per run, including when switching to the DSS Python interpreter. `logs/` is Git-ignored; the directory uses `0700` and files use `0600`.
+Each DSS operation invocation creates a private JSON-lines file in `logs/`, named with a UTC timestamp and a unique ID. The CLI prints its path to stderr once per run, including when switching to the DSS Python interpreter. `logs/` is Git-ignored; the directory uses `0700` and files use `0600`.
 
 Logs record the command arguments, working directory, runtime discovery, API endpoint, execution steps, redacted results, and exit status. Bootstrap relaunches append to the same log. Failures include exception type and source-file/function/line locations, without exception bodies, source lines, local variables, or credential responses. Recognized secret fields and Dataiku API-key strings are redacted from persisted results. Instance metadata can still be sensitive: keep logs private and remove them when no longer needed. No automatic log deletion is performed.
 
@@ -474,6 +518,7 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 
 - `setup_config.py`: interactive local configuration creation and updates.
 - `dss_configure.py`: argument handling and task lifecycle.
+- `lib/feature_setup.py`: local feature definition preparation and edit/run hints, without DSS access or logs.
 - `bootstrap.py`: DSS discovery, interpreter selection, and import paths.
 - `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.
 - `lib/passwords.py`: hidden prompt, local DSS encryption, and atomic JSON persistence.
