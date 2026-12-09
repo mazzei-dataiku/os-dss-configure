@@ -167,7 +167,7 @@ python3 dss_configure.py --configure-cgroups
 
 A direct root login can run the same OS commands without `su` or `sudo`. The toolkit does not require passwordless sudo, prompt for privilege-elevation passwords, or alter sudoers. A sudo failure happens before Python starts, so the helper cannot intercept it. If neither sudo nor a root session is available, a system administrator must perform the OS steps. Stop the workflow on any helper error and inspect its log before starting DSS or applying API settings.
 
-Substitute your configured service name in the manual systemctl commands. Both helpers require an installed DSS node, the correct instance-specific boot file, an inactive service, and a stopped DSS process status. They reject mismatched data directories/accounts. Helpers never install DSS, start user workloads, or start/restart services. Existing API/connection commands remain unchanged. Help does not create logs.
+Substitute your configured service name in the manual systemctl commands. Both helpers require an installed DSS node and a verified stopped DSS process status; an active configured service blocks setup. MUS does not require the DSS boot configuration or a registered systemd unit. The cgroups boot helper additionally requires the correct instance-specific boot file and an inactive registered service. The helpers reject mismatched data directories/accounts. Helpers never install DSS, start user workloads, or start/restart services. Existing API/connection commands remain unchanged. Help does not create logs.
 
 ### What MUS setup changes
 
@@ -182,6 +182,8 @@ The helper adds `dku.uif.autocreate.normalizeAndShorten=24` to `${data_dir}/conf
 ### What cgroups setup changes
 
 `os/setup_cgroups.py` supports unified cgroups **v2 only** and verifies CPU/memory controller availability. It updates the exact `/etc/dataiku/<installid>/dataiku-boot.conf`, preserving unrelated settings and extending existing cgroup/controller lists. It sets `DSS_CGROUP_ROOT`, adds the configured hierarchy to `DSS_CGROUPS`, and enables CPU/memory controllers through `DSS_CGROUP_CONTROLLERS`.
+
+If `/etc/dataiku/<installid>/dataiku-boot.conf` is absent, the MUS helper can still run, but this cgroups boot helper stops with an explanatory error. The path belongs to DSS's optional boot-service installation; its absence alone does not establish how your node is managed. Older/custom services may use a different layout. Have an administrator inspect the existing unit before registering the DSS boot service with the active installation's `scripts/install/install-boot.sh`, or configure persistent delegation through the existing service. The toolkit does not invent a boot file or replace a service automatically. See [DSS boot-service setup](https://doc.dataiku.com/dss/latest/installation/custom/initial-install.html).
 
 DSS's native boot service creates/delegates the hierarchy and enables its controllers on the next explicit service start. The helper does not write arbitrary runtime `/sys` directories itself. If MUS is installed, it appends the delegated hierarchy (normally `/sys/fs/cgroup/DSS`) to its allowed directories without changing `[users]`. Without MUS, boot settings can still be prepared independently.
 

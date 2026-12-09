@@ -67,22 +67,32 @@ def validate_security(path, config):
     return text
 
 
+def ensure_stopped(config, owner, host, require_service=False):
+    result = host.command(['systemctl', 'is-active', config.service_name], config.command_timeout, allowed=(0, 3, 4))
+    inactive = result.returncode == 3 and result.stdout.strip() in ('inactive', 'failed')
+    missing = result.returncode == 4 and result.stdout.strip() in ('unknown', 'inactive')
+    if not inactive and not (missing and not require_service):
+        raise ConfigureError('Stop the configured DSS service first and confirm its unit exists when using boot setup. Setup never stops or restarts DSS automatically.')
+    status = host.command(['runuser', '-u', owner.pw_name, '--', str(config.data_dir / 'bin/dss'), 'status'],
+                          config.command_timeout, allowed=(0, 1, 3))
+    output = status.stdout
+    for line in output.splitlines():
+        if re.search(r'\brunning\b', line, re.I) and not re.search(r'\bnot\s+running\b', line, re.I):
+            raise ConfigureError('DSS processes are still running; stop this instance before OS setup.')
+    if not re.search(r'\bnot\s+running\b|\bstopped\b|\bexited\b', output, re.I):
+        raise ConfigureError('Could not verify DSS is stopped from its process status; no host settings changed.')
+
+
 def stopped_and_boot(config, owner, install_id, host):
     boot = host.path('/etc/dataiku/' + install_id + '/dataiku-boot.conf')
+    if not boot.exists() and not boot.is_symlink():
+        raise ConfigureError('Cgroups boot setup requires the DSS-managed boot configuration: ' + str(boot)
+                             + '. MUS setup does not require this file. Have an administrator inspect the existing service and install/configure the Dataiku boot service (install-boot.sh) or arrange persistent cgroup delegation. No boot file was created.')
     regular_file(boot, root_owned=True)
     values = shell_values(boot.read_text())
     if Path(values.get('DSS_DATADIR', '')).resolve() != config.data_dir.resolve() or values.get('DSS_USER') != owner.pw_name:
         raise ConfigureError('Boot configuration does not match data_dir and dss_user; no changes made.')
-    result = host.command(['systemctl', 'is-active', config.service_name], config.command_timeout, allowed=(0, 3, 4))
-    if result.returncode != 3 or result.stdout.strip() not in ('inactive', 'failed'):
-        raise ConfigureError('Stop the configured DSS service first and confirm its unit exists. Setup never stops or restarts DSS automatically.')
-    status = host.command(['runuser', '-u', owner.pw_name, '--', str(config.data_dir / 'bin/dss'), 'status'],
-                          config.command_timeout, allowed=(0, 1, 3))
-    if not status.stdout.strip():
-        raise ConfigureError('Could not verify DSS process status; no host settings changed.')
-    for line in status.stdout.splitlines():
-        if re.search(r'\brunning\b', line, re.I) and not re.search(r'\bnot\s+running\b', line, re.I):
-            raise ConfigureError('DSS processes are still running; stop this instance before OS setup.')
+    ensure_stopped(config, owner, host, require_service=True)
     return boot
 
 
@@ -100,7 +110,7 @@ def private_host_directory(path, mode=0o755):
 def setup_mus(config, host, log):
     values = mus_settings(config)
     owner, install_id, security = instance(config, host)
-    stopped_and_boot(config, owner, install_id, host)
+    ensure_stopped(config, owner, host)
     # Validate all existing configuration and prerequisites before mutation.
     existing = validate_security(security, config) if security.exists() or security.is_symlink() else None
     groups = set(values['allowed_user_groups'])

@@ -179,6 +179,50 @@ class HostTests(unittest.TestCase):
         self.assertTrue(any(p.read_text() == self.original for p in self.security.parent.glob('*.dss-configure-backup-*')))
         self.assertFalse(any('restart' in args or 'start' in args or 'stop' in args for args in self.commands))
 
+    def test_mus_does_not_require_a_boot_configuration(self):
+        self.boot.unlink()
+        result = setup_mus(self.config, self.host, self.log)
+        self.assertEqual(result['status'], 'mus_os_ready')
+        self.assertFalse(self.boot.exists())
+        self.assertEqual(read_ini(self.security.read_text())['other']['policy'], 'preserve')
+
+    def test_mus_without_systemd_unit_still_checks_instance_processes(self):
+        self.boot.unlink()
+        runner = self.host.runner
+        def no_unit(args, **kwargs):
+            if args[0] == 'systemctl':
+                return subprocess.CompletedProcess(args, 4, 'unknown\n', '')
+            return runner(args, **kwargs)
+        self.host.runner = no_unit
+        self.assertEqual(setup_mus(self.config, self.host, self.log)['status'], 'mus_os_ready')
+        self.assertTrue(any(args[0] == 'runuser' for args in self.commands))
+
+    def test_mus_without_boot_still_rejects_active_service(self):
+        self.boot.unlink()
+        self.active = True
+        with self.assertRaises(ConfigureError):
+            setup_mus(self.config, self.host, self.log)
+        self.assertEqual(self.security.read_text(), self.original)
+        self.assertFalse(any('install-impersonation' in args for args in self.commands))
+
+    def test_unrecognized_process_status_is_rejected(self):
+        runner = self.host.runner
+        def unknown(args, **kwargs):
+            if args[0] == 'runuser':
+                return subprocess.CompletedProcess(args, 1, 'Unable to read status\n', '')
+            return runner(args, **kwargs)
+        self.host.runner = unknown
+        with self.assertRaisesRegex(ConfigureError, 'Could not verify DSS is stopped'):
+            setup_mus(self.config, self.host, self.log)
+        self.assertEqual(self.security.read_text(), self.original)
+
+    def test_cgroups_missing_boot_reports_prerequisite_without_creating_it(self):
+        self.boot.unlink()
+        with self.assertRaisesRegex(ConfigureError, 'install-boot.sh'):
+            setup_cgroups(self.config, self.host, self.log)
+        self.assertFalse(self.boot.exists())
+        self.assertEqual(self.security.read_text(), self.original)
+
     def test_mus_repeat_does_not_duplicate_allowed_groups_or_dirs(self):
         setup_mus(self.config, self.host, self.log)
         first = self.security.read_text()
