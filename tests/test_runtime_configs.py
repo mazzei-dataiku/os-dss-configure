@@ -65,7 +65,7 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertTrue(runtime['ensureNamespaceCompliance'])
             self.assertTrue(runtime['createNamespace'])
             self.assertEqual(runtime['nodeSelector'], '')
-            self.assertEqual({key: runtime['kubernetesResources'][key] for key in ('memRequestMB', 'memLimitMB', 'cpuRequest', 'cpuLimit')}, {'memRequestMB':500, 'memLimitMB':2000, 'cpuRequest':0.5, 'cpuLimit':2})
+            self.assertEqual({key: runtime['kubernetesResources'][key] for key in ('memRequestMB', 'memLimitMB', 'cpuRequest', 'cpuLimit')}, {'memRequestMB':2000, 'memLimitMB':2000, 'cpuRequest':0.5, 'cpuLimit':2})
         self.assertEqual(configs['k8s-gpu']['kubernetesRuntimeConfig']['kubernetesResources']['customLimits'][0]['key'], 'nvidia.com/gpu')
         self.assertEqual(configs['k8s-gpu']['kubernetesRuntimeConfig']['kubernetesResources']['customLimits'][0]['value'], '1')
 

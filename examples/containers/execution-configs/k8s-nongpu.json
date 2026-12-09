@@ -16,7 +16,7 @@
     "namespaceLabels": [],
     "kubernetesNamespace": "dssns-${dssUserLogin}",
     "kubernetesResources": {
-      "memRequestMB": 500,
+      "memRequestMB": 2000,
       "memLimitMB": 2000,
       "cpuRequest": 0.5,
       "cpuLimit": 2,

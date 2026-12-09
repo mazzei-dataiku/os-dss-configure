@@ -36,13 +36,13 @@ Each build/execution file contains one raw DSS object, not an array or a `contai
 | `execution-configs/k8s-gpu.json` | Same resource settings, plus `nvidia.com/gpu` custom limit `"1"`. |
 | `settings.json` | Selects `k8s-nongpu` for general, visual recipe, and exporter execution defaults. These selections affect instance defaults; omit this file if you only want named configs. |
 
-Both execution examples use literal `dssns-${dssUserLogin}`, namespace creation/compliance, memory request/limit **500/2000 MB**, and CPU request/limit **0.5/2**. The toolkit preserves the DSS user expression. Namespace labels and other Kubernetes options can be edited in the local objects. The GPU limit does not install GPU drivers or a Kubernetes device plugin.
+Both execution examples use literal `dssns-${dssUserLogin}`, namespace creation/compliance, memory request/limit **2000/2000 MB**, and CPU request/limit **0.5/2**. The toolkit preserves the DSS user expression. Namespace labels and other Kubernetes options can be edited in the local objects. The GPU limit does not install GPU drivers or a Kubernetes device plugin.
 
 ## Memory requests and limits
 
-The requested examples use a **500 MB memory request** and **2000 MB limit**. Kubernetes schedules against the request, so these pods can consume up to four times their scheduled memory budget. When many pods grow above their requests, nodes can experience memory pressure and evictions or OOM events. The gap alone does not immediately kill a pod; exceeding its own memory limit can cause an OOM kill independently.
+Both shipped examples use a **2000 MB memory request** and **2000 MB limit**. Kubernetes schedules against the request, so the scheduled memory budget matches the container limit. Size both values for the workload's actual requirements; 2000 MB is an example, not a universal workload recommendation.
 
-For more conservative scheduling, set `memRequestMB` equal to `memLimitMB`, sized for the workload's actual requirements. For example, if a 2000 MB budget is appropriate for a job, use **2000/2000** in its local execution JSON. The shipped **500/2000** values remain as originally requested; the tool validates request <= limit but does not automatically align them. This guidance concerns memory; a higher CPU limit than request can be a deliberate bursting choice.
+If you lower the request while keeping a higher limit, pods can consume more than their scheduled memory budget. When many pods grow above their requests, nodes can experience memory pressure and evictions or OOM events. The tool validates request <= limit but does not automatically align user-supplied values. This guidance concerns memory; a higher CPU limit than request can be a deliberate bursting choice.
 
 After editing either or both local container execution configs, rerun `python3 dss_configure.py --configure-containers`. Equal memory requests and limits do not prevent a workload from exhausting its own limit, and do not alone establish Kubernetes Guaranteed QoS when other resource settings differ.
 
