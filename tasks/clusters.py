@@ -1,10 +1,8 @@
 """Register existing EKS cluster definitions; never install, start, or attach."""
 from copy import deepcopy
-import json
-from pathlib import Path
 
 from lib.config import ConfigureError
-from lib.definitions import definition_file
+from lib.definitions import definition_file, read_definition
 from lib.settings import contains
 
 EKS_ATTACH_TYPE = 'pycluster_eks-clusters_attach-eks-cluster'
@@ -15,10 +13,7 @@ def cluster_path(selector, root):
     return definition_file(selector, root)
 
 def load_cluster(selector, root):
-    try:
-        body = json.loads(cluster_path(selector, root).read_text())
-    except (OSError, ValueError):
-        raise ConfigureError('Cannot read cluster definition JSON under definitions/clusters/.') from None
+    body = read_definition(selector, root)
     if not isinstance(body, dict) or set(body) - CREATE_FIELDS:
         raise ConfigureError('Cluster definition must be one object containing only name, type, architecture, and params. Generated IDs and exported runtime metadata are not create parameters.')
     if not isinstance(body.get('name'), str) or not body['name'].strip():

@@ -3,8 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from lib.config import ConfigureError
+from lib.definitions import read_definition
 from tasks.connections import connection_path
 from tasks.clusters import cluster_path
 
@@ -52,3 +54,41 @@ class DefinitionFileTests(unittest.TestCase):
             for resolve in (connection_path, cluster_path):
                 with self.assertRaises(ConfigureError):
                     resolve('demo', self.root)
+
+
+class DefinitionReadErrorsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+
+    def test_missing_file_reports_selected_path(self):
+        with self.assertRaisesRegex(ConfigureError, 'Definition file not found') as error:
+            read_definition('my-eks', self.root)
+        self.assertIn(str(self.root / 'my-eks.json'), str(error.exception))
+
+    def test_invalid_json_reports_position_without_values(self):
+        (self.root / 'my-eks.json').write_text('{"password": "secret-value",\n}')
+        with self.assertRaisesRegex(ConfigureError, 'line 2, column 1') as error:
+            read_definition('my-eks', self.root)
+        self.assertNotIn('secret-value', str(error.exception))
+
+    def test_unreadable_file_reports_permission_problem(self):
+        (self.root / 'my-eks.json').write_text('{}')
+        with patch.object(Path, 'read_text', side_effect=PermissionError(13, 'sensitive exception body')):
+            with self.assertRaisesRegex(ConfigureError, 'Permission denied reading') as error:
+                read_definition('my-eks', self.root)
+        self.assertNotIn('sensitive exception body', str(error.exception))
+
+    def test_invalid_encoding_has_a_specific_error(self):
+        (self.root / 'my-eks.json').write_bytes(b'\xff')
+        with self.assertRaisesRegex(ConfigureError, 'UTF-8'):
+            read_definition('my-eks', self.root)
+
+    def test_legacy_file_errors_name_actual_selected_path(self):
+        legacy = self.root / 'local/my-eks.json'
+        legacy.parent.mkdir()
+        legacy.write_text('not json')
+        with self.assertRaises(ConfigureError) as error:
+            read_definition('my-eks', self.root)
+        self.assertIn(str(legacy), str(error.exception))

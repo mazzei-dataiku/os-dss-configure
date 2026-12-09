@@ -1,9 +1,7 @@
 """Create connections from JSON; never modify or delete existing connections."""
-import json
-from pathlib import Path
 
 from lib.config import ConfigureError
-from lib.definitions import definition_file
+from lib.definitions import definition_file, read_definition
 
 
 CREATE_FIELDS = {'name', 'type', 'params', 'usableBy', 'allowedGroups', 'description'}
@@ -13,11 +11,7 @@ def connection_path(selector, root):
     return definition_file(selector, root)
 
 def load_connection(selector, root):
-    path = connection_path(selector, root)
-    try:
-        body = json.loads(path.read_text())
-    except (OSError, ValueError):
-        raise ConfigureError('Cannot read connection definition JSON under definitions/connections/.') from None
+    body = read_definition(selector, root)
     if not isinstance(body, dict):
         raise ConfigureError('Connection definition must be one JSON object, not the entire connections.json file.')
     body.pop('creationTag', None)  # instance-generated metadata is not a create parameter
