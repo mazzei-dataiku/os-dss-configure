@@ -405,29 +405,34 @@ class ApiTests(unittest.TestCase):
         self.config = Config(self.root, mus={}, cgroups={'root': str(self.root / 'cgroup'), 'name': 'DSS', 'memory_limit': '10g'})
 
     def test_mus_preserves_custom_user_and_group_rules(self):
-        (self.root / 'install.ini').write_text('[general]\ninstallid=INSTANCE\n')
-        security = self.root / 'security/INSTANCE'
-        security.mkdir(parents=True)
-        (security / 'security-config.ini').write_text('[dirs]\n')
         original = {'enabled': False, 'userRules': [{'type': 'SINGLE_MAPPING', 'dssUser': 'admin', 'targetUnix': 'dataiku'}],
                     'groupRules': [{'type': 'custom'}], 'other': True}
         client = FakeClient({'impersonation': original, 'unrelated': {'keep': 'exact'}})
-        result = configure_mus(client, self.config, self.root / 'security')
+        result = configure_mus(client, self.config)
         self.assertEqual(result['status'], 'configured')
         self.assertEqual(client.raw['impersonation']['userRules'], original['userRules'])
         self.assertEqual(client.raw['impersonation']['groupRules'], original['groupRules'])
         self.assertEqual(client.raw['unrelated'], {'keep': 'exact'})
         self.assertEqual(json.loads(Path(result['backup']).read_text()), original)
         self.assertEqual(Path(result['backup']).stat().st_mode & 0o777, 0o600)
-        self.assertEqual(configure_mus(client, self.config, self.root / 'security')['status'], 'unchanged')
+        self.assertEqual(configure_mus(client, self.config)['status'], 'unchanged')
+
+    def test_mus_api_never_stats_root_only_security_paths(self):
+        original_stat = Path.stat
+        def protected_stat(path, *args, **kwargs):
+            if str(path).startswith('/etc/dataiku-security'):
+                raise PermissionError(13, 'root-only path')
+            return original_stat(path, *args, **kwargs)
+        client = FakeClient({'impersonation': {'enabled': False}})
+        with patch.object(Path, 'stat', protected_stat):
+            result = configure_mus(client, self.config)
+        self.assertEqual(result['status'], 'configured')
+        self.assertTrue(client.raw['impersonation']['enabled'])
+        self.assertIn('does not inspect root-only', result['os_setup_validation'])
 
     def test_mus_initializes_mapping_only_when_absent(self):
-        (self.root / 'install.ini').write_text('[general]\ninstallid=INSTANCE\n')
-        security = self.root / 'security/INSTANCE'
-        security.mkdir(parents=True)
-        (security / 'security-config.ini').write_text('[dirs]\n')
         client = FakeClient({'impersonation': {'userRules': [], 'groupRules': []}})
-        configure_mus(client, self.config, self.root / 'security')
+        configure_mus(client, self.config)
         self.assertEqual(client.raw['impersonation']['userRules'][0]['targetUnix'], 'dssuser_$1')
 
     def test_cgroups_preserves_other_limits_and_settings(self):
