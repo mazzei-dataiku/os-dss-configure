@@ -17,7 +17,8 @@ from tasks.docker import build_base_image, load_image
 from tasks.plugins import install_plugins, load_install_list
 from tasks.clusters import register_and_attach, load_cluster, attach_cluster
 from tasks.connections import add_connection, load_connection, connection_path
-from tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential
+from tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential, CREDENTIAL_FIELDS
+from lib.definitions import definition_file
 from lib.passwords import prompt_encrypt_save, environment_password
 
 
@@ -42,9 +43,9 @@ def build_parser():
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
     passwords.add_argument("--pass", dest="prompt_password", action="store_true",
-                        help="Connection: encrypt/save prompted password; messaging channel: prompt for this creation only, without saving.")
+                        help="Prompt, encrypt with local DSS, and save the password or webhook URL into the selected JSON before creation.")
     passwords.add_argument("--get-pass", dest="password_env", metavar="ENV_VARIABLE",
-                           help="Read an exported password variable; connection: encrypt/save; messaging channel: use without saving.")
+                           help="Read a credential from an exported variable, encrypt it, and save it into the selected JSON before creation.")
     return parser
 
 
@@ -102,12 +103,21 @@ def run(args, log):
                 if args.test:
                     result = client.get_instance_info().raw
                 elif args.add_messaging_channel:
-                    password_provider = None
-                    if args.password_env:
-                        password_provider = lambda: environment_password(args.password_env)
-                    elif args.prompt_password:
-                        password_provider = lambda: prompt_channel_credential(definition['channel_type'])
-                    result = add_channel(client, definition, password_provider=password_provider)
+                    def prepare_channel_credential():
+                        nonlocal stage
+                        stage = 'messaging credential encryption and JSON save'
+                        log.record('step', stage=stage)
+                        value = environment_password(args.password_env) if args.password_env else prompt_channel_credential(definition['channel_type'])
+                        path = definition_file(args.add_messaging_channel, Path(__file__).resolve().parent / 'definitions/messaging_channels')
+                        field = CREDENTIAL_FIELDS[definition['channel_type']]
+                        prompt_encrypt_save(config, path, definition, password=value,
+                                            section='channel_configuration', field=field,
+                                            identity_fields=('channel_id', 'channel_type'))
+                        log.record('credential_saved', definition=args.add_messaging_channel)
+                        stage = 'messaging channel creation'
+                        log.record('step', stage=stage)
+                        return definition['channel_configuration'][field]
+                    result = add_channel(client, definition, password_provider=prepare_channel_credential if (args.prompt_password or args.password_env) else None)
                 elif args.configure_mus:
                     result = configure_mus(client, config)
                 elif args.configure_cgroups:

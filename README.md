@@ -192,7 +192,7 @@ Copy one of the [SMTP, Teams, or Slack examples](examples/messaging_channels/REA
 python3 dss_configure.py --add-messaging-channel corporate-smtp --pass
 ```
 
-`--pass` prompts for the SMTP password or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Messaging credentials supplied through these flags are used in memory and not written to JSON. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
+`--pass` prompts for the SMTP password or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Both flags use the local DSS encryption utility and atomically save the ciphertext into `channel_configuration.password` (SMTP) or `channel_configuration.webhookUrl` (Teams/Slack) with `0600` permissions before creation, matching connections. The API receives that encrypted value; neither plaintext nor ciphertext is logged. Ciphertext is specific to its DSS instance. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
 
 ## Register an existing EKS cluster from JSON
 

@@ -20,15 +20,17 @@ def environment_password(name):
     return value
 
 
-def prompt_encrypt_save(config, path, body, password=None):
+def prompt_encrypt_save(config, path, body, password=None, *, section='params', field='password', identity_fields=('name',)):
     path = Path(path)
     try:
         before = path.read_bytes()
         original = json.loads(before)
-        if original.get('name') != body['name'] or original.get('params') != body['params']:
-            raise ConfigureError('Connection JSON changed during this run; no password saved.')
+        if (not isinstance(original, dict) or not isinstance(original.get(section), dict)
+                or any(original.get(key) != body[key] for key in identity_fields)
+                or original.get(section) != body[section]):
+            raise ConfigureError('Definition JSON changed during this run; no password saved.')
     except (OSError, ValueError):
-        raise ConfigureError('Cannot read the selected connection JSON; no password saved.') from None
+        raise ConfigureError('Cannot read the selected definition JSON; no password saved.') from None
     if password is None:
         try:
             with warnings.catch_warnings():
@@ -37,22 +39,22 @@ def prompt_encrypt_save(config, path, body, password=None):
         except (EOFError, getpass.GetPassWarning):
             raise ConfigureError('--pass requires a terminal capable of hidden password entry.') from None
     if not password:
-        raise ConfigureError('No password entered; JSON and connections were left unchanged.')
+        raise ConfigureError('No password entered; JSON and DSS settings were left unchanged.')
     try:
         result = subprocess.run([str(config.data_dir / 'bin/dku'), 'encrypt-password', password],
                                 capture_output=True, text=True, timeout=config.command_timeout,
                                 cwd=str(config.data_dir), env=dict(os.environ, DKUPYTHONBIN=str(config.interpreter)))
     except (OSError, subprocess.SubprocessError):
-        raise ConfigureError('DSS password encryption did not complete; no JSON saved or connection created.') from None
+        raise ConfigureError('DSS password encryption did not complete; no JSON saved or DSS object created.') from None
     finally:
         password = None
     if result.returncode:
-        raise ConfigureError('DSS password encryption failed; credential-related output suppressed. No JSON saved or connection created.')
+        raise ConfigureError('DSS password encryption failed; credential-related output suppressed. No JSON saved or DSS object created.')
     values = [line.strip() for line in result.stdout.splitlines() if re.fullmatch(r'e:AES:[^\s]+', line.strip())]
     if len(values) != 1:
-        raise ConfigureError('DSS did not return one encrypted password; output suppressed. No JSON saved or connection created.')
+        raise ConfigureError('DSS did not return one encrypted password; output suppressed. No JSON saved or DSS object created.')
     encrypted = values[0]
-    original['params']['password'] = encrypted
+    original[section][field] = encrypted
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, prefix='.password-', delete=False) as stream:
@@ -62,11 +64,11 @@ def prompt_encrypt_save(config, path, body, password=None):
             stream.flush()
             os.fsync(stream.fileno())
         if path.read_bytes() != before:
-            raise ConfigureError('Connection JSON changed during password entry; no password saved.')
+            raise ConfigureError('Definition JSON changed during password entry; no password saved.')
         os.replace(str(temporary), str(path))
-        body['params']['password'] = encrypted
+        body[section][field] = encrypted
     except OSError:
-        raise ConfigureError('Cannot save encrypted password into the selected JSON; no connection created.') from None
+        raise ConfigureError('Cannot save encrypted password into the selected JSON; no DSS object created.') from None
     finally:
         if temporary is not None and temporary.exists():
             temporary.unlink()

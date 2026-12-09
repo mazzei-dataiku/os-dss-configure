@@ -4,6 +4,7 @@ from copy import deepcopy
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -157,15 +158,23 @@ class MessagingTests(unittest.TestCase):
             self.client.list_messaging_channels.side_effect = RuntimeError('private-value')
         stdout, stderr = io.StringIO(), io.StringIO()
         with tempfile.TemporaryDirectory() as root:
-            with patch.dict(os.environ, {'DSS_TEST_SMTP': 'private-value'}, clear=False), patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_channel', return_value=self.body), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('dss_configure.prompt_channel_credential', return_value='private-value'), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', ConfigureError('cleanup failed') if cleanup_failure else '']) as cli, redirect_stdout(stdout), redirect_stderr(stderr):
+            path = Path(root) / 'channel.json'
+            path.write_text(json.dumps(self.body))
+            before = path.read_bytes()
+            with patch('dss_configure.definition_file', return_value=path), patch('lib.passwords.subprocess.run', return_value=subprocess.CompletedProcess([], 1 if failure == 'encryption' else 0, 'e:AES:test-encrypted', 'private-value')) as encrypt, patch.dict(os.environ, {'DSS_TEST_SMTP': 'private-value'}, clear=False), patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_channel', return_value=self.body), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('dss_configure.prompt_channel_credential', return_value='private-value'), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', ConfigureError('cleanup failed') if cleanup_failure else '']) as cli, redirect_stdout(stdout), redirect_stderr(stderr):
                 log = RunLog(root, ['--add-messaging-channel', 'my-smtp', *extra])
                 try:
                     status = dss_configure.run(args, log)
                 finally:
                     log.close()
                 logs = log.path.read_text()
+                self.saved_bytes = path.read_bytes()
+                self.before_bytes = before
+                self.saved_mode = path.stat().st_mode & 0o777
+                self.encryption_calls = encrypt.call_args_list
             self.assertEqual(cli.call_args.args[1], ['api-key-delete', 'temp-id'])
         self.assertNotIn('private-value', stdout.getvalue() + stderr.getvalue() + logs)
+        self.assertNotIn('e:AES:test-encrypted', stdout.getvalue() + stderr.getvalue() + logs)
         return status, stdout.getvalue()
 
     def test_cli_success_prompt_environment_and_key_cleanup(self):
@@ -209,7 +218,7 @@ class MessagingTests(unittest.TestCase):
         with patch('tasks.messaging_channels.getpass.getpass', echo_fallback), self.assertRaises(ConfigureError):
             prompt_channel_credential('slack')
 
-    def test_private_json_is_not_rewritten_when_credential_supplied(self):
+    def test_task_leaves_file_management_to_credential_callback(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'local.json'
             path.write_text(json.dumps(self.body))
@@ -217,3 +226,78 @@ class MessagingTests(unittest.TestCase):
             body = load_channel('local', root)
             add_channel(self.client, body, lambda: 'private-value')
             self.assertEqual(path.read_bytes(), before)
+
+    def test_cli_both_flags_encrypt_save_correct_field_and_create_with_ciphertext(self):
+        for kind, field in [('smtp', 'password'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
+            for extra in [('--pass',), ('--get-pass', 'DSS_TEST_SMTP')]:
+                with self.subTest(kind=kind, extra=extra):
+                    self.setUp()
+                    self.body = load_channel('example-' + kind, ROOT / 'examples/messaging_channels')
+                    before = deepcopy(self.body)
+                    self.channel.id = self.body['channel_id']
+                    self.channel.type = self.body['channel_type']
+                    self.channel.get_settings.return_value.get_raw.return_value = deepcopy(self.body['channel_configuration'])
+                    self.assertEqual(self.invoke(extra)[0], 0)
+                    before['channel_configuration'][field] = 'e:AES:test-encrypted'
+                    self.assertEqual(json.loads(self.saved_bytes), before)
+                    self.assertEqual(self.saved_mode, 0o600)
+                    self.assertNotIn(b'private-value', self.saved_bytes)
+                    self.assertEqual(self.client.create_messaging_channel.call_args.kwargs['channel_configuration'][field], 'e:AES:test-encrypted')
+                    self.assertEqual(self.encryption_calls[0].args[0], ['/unused/bin/dku', 'encrypt-password', 'private-value'])
+
+    def test_no_flag_does_not_encrypt_or_rewrite_json(self):
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(self.saved_bytes, self.before_bytes)
+        self.assertEqual(self.encryption_calls, [])
+
+    def test_existing_channel_refused_without_encryption_or_save(self):
+        self.client.list_messaging_channels.return_value = [SimpleNamespace(id=self.body['channel_id'])]
+        self.assertEqual(self.invoke(('--pass',))[0], 1)
+        self.assertEqual(self.saved_bytes, self.before_bytes)
+        self.assertEqual(self.encryption_calls, [])
+        self.client.create_messaging_channel.assert_not_called()
+
+    def test_encryption_failure_leaves_file_and_channel_unchanged_and_cleans_key(self):
+        self.assertEqual(self.invoke(('--pass',), failure='encryption')[0], 1)
+        self.assertEqual(self.saved_bytes, self.before_bytes)
+        self.client.create_messaging_channel.assert_not_called()
+
+    def test_create_failure_retains_saved_ciphertext_for_retry(self):
+        self.assertEqual(self.invoke(('--pass',), failure='create')[0], 1)
+        self.assertEqual(json.loads(self.saved_bytes)['channel_configuration']['password'], 'e:AES:test-encrypted')
+
+    def test_save_failure_prevents_creation_and_cleans_key(self):
+        with patch('lib.passwords.os.replace', side_effect=PermissionError()):
+            self.assertEqual(self.invoke(('--pass',))[0], 1)
+        self.assertEqual(self.saved_bytes, self.before_bytes)
+        self.client.create_messaging_channel.assert_not_called()
+
+    def test_concurrent_json_change_during_encryption_is_preserved(self):
+        from lib.passwords import prompt_encrypt_save
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'channel.json'
+            path.write_text(json.dumps(self.body))
+            changed = deepcopy(self.body)
+            changed['channel_id'] = 'operator-edit'
+            def encrypt(*args, **kwargs):
+                path.write_text(json.dumps(changed))
+                return subprocess.CompletedProcess([], 0, 'e:AES:test-encrypted', '')
+            with patch('lib.passwords.subprocess.run', side_effect=encrypt), self.assertRaisesRegex(ConfigureError, 'changed'):
+                prompt_encrypt_save(Config(Path('/unused')), path, self.body, password='private-value', section='channel_configuration', field='password', identity_fields=('channel_id', 'channel_type'))
+            self.assertEqual(json.loads(path.read_text()), changed)
+            self.assertEqual(list(Path(root).glob('.password-*')), [])
+            self.assertEqual(self.body['channel_configuration']['password'], '')
+
+    def test_existing_ciphertext_reused_as_is_without_flags(self):
+        for kind, field in [('smtp', 'password'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.body = load_channel('example-' + kind, ROOT / 'examples/messaging_channels')
+                self.body['channel_configuration'][field] = 'e:AES:existing-instance-value'
+                self.channel.id = self.body['channel_id']
+                self.channel.type = self.body['channel_type']
+                self.channel.get_settings.return_value.get_raw.return_value = deepcopy(self.body['channel_configuration'])
+                self.assertEqual(self.invoke()[0], 0)
+                self.assertEqual(self.saved_bytes, self.before_bytes)
+                self.assertEqual(self.encryption_calls, [])
+                self.assertEqual(self.client.create_messaging_channel.call_args.kwargs['channel_configuration'][field], 'e:AES:existing-instance-value')

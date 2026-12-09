@@ -39,8 +39,8 @@ The same flags work for all three examples:
 | Invocation | Credential handling |
 |---|---|
 | No credential flag | Use `channel_configuration` exactly as supplied, including missing/empty credentials. |
-| `--pass` | Hidden terminal prompt: SMTP password, Teams webhook URL, or Slack webhook URL. |
-| `--get-pass ENV_VARIABLE` | Read that credential from a nonempty exported environment variable. Pass its name, not its value. |
+| `--pass` | Hidden prompt, local DSS encryption, and atomic JSON save before creation. |
+| `--get-pass ENV_VARIABLE` | Read the credential from a nonempty exported variable, then encrypt/save it before creation. Pass the variable name, not its value. |
 
 For example, using Bash:
 
@@ -51,7 +51,18 @@ python3 dss_configure.py --add-messaging-channel corporate-smtp --get-pass DSS_S
 unset DSS_SMTP_PASSWORD
 ```
 
-For Teams/Slack, use the same method with a variable containing the full webhook URL. The two credential flags are mutually exclusive. For messaging channels, prompted/environment credentials override only `password` (SMTP) or `webhookUrl` (Teams/Slack) in memory for creation. They are **not written back to JSON**, encrypted locally, printed, or logged. This differs from the connection task, where those flags encrypt and save `params.password`. Customer credentials placed directly in a private JSON file are passed as supplied; keep file permissions restricted. Shared examples contain no real credentials. No shell/environment expansion occurs inside JSON strings.
+For Teams/Slack, use the same method with a variable containing the full webhook URL. The two credential flags are mutually exclusive. After checking API access and refusing an existing ID, both flags invoke `${data_dir}/bin/dku encrypt-password` and atomically save only the returned ciphertext into the selected JSON with `0600` permissions:
+
+- SMTP: `channel_configuration.password`
+- Teams and Slack: `channel_configuration.webhookUrl`
+
+The encrypted value is also passed to `create_messaging_channel`, just as encrypted passwords are passed when creating connections. Neither plaintext nor ciphertext is printed or logged. As with connections and the native utility, plaintext is briefly passed as a process argument to the local `dku` encryption command. Encryption output is captured without logging.
+
+Existing unrelated JSON fields are preserved. Concurrent edits detected during encryption abort saving and creation. A missing/empty environment variable, cancelled/empty prompt, encryption failure, or save failure prevents creation. If the JSON save succeeds but creation later fails, the encrypted value remains available for an explicit retry. No plaintext recovery copy is written.
+
+Without a credential flag the JSON is used as supplied, including existing ciphertext, plaintext, or missing/empty credentials; the file is not rewritten. Ciphertext belongs to the DSS instance that encrypted it. For another instance, supply the original credential again through `--pass` or `--get-pass` on that instance rather than assuming the encrypted value is portable. Shared examples contain no real credentials. No shell/environment expansion occurs inside JSON strings.
+
+Webhook ciphertext acceptance/delivery still needs verification on your DSS release; offline tests verify encryption/save and API payloads, not server-side decryption or delivery.
 
 ## API behavior
 
