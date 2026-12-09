@@ -144,6 +144,8 @@ Run as the DSS Linux account with Docker access. `source: build` invokes DSS `--
 
 The helper discovers the installed DSS version/ID, validates flags and tags, prevents duplicate definition tags, checks Docker access, and verifies the final image. CDN downloads use HTTPS, atomic cache publication, archive version/architecture checks, and reusable private caching. It does not create API keys, stop/start DSS, push images, or run Docker cleanup. These are explicit builds; Docker can reuse cached layers. Failures may leave intermediate engine artifacts, and daemon work can continue after a client timeout.
 
+Docker definitions also support optional `with_cuda`, `cuda_version`, and `with_xgboost_gpu_support` fields, plus an `additional_args` array for Python flags and supported build customizations. These options require the build source and are validated against installed DSS capabilities; they cannot override core behavior or introduce cleanup/push commands. See `examples/docker/example-exec-slim.json` for the extended format. Additional argument values are redacted in logs.
+
 See [Docker definitions and source settings](examples/docker/README.md) for all options, CDN and Spark/API/CDE examples, tag selection, timeouts, and logging behavior. Raw build output is not persisted because it can contain credentials; commands, exit codes, safe diagnostic hints, and verified results are logged. New custom tags still need selecting in DSS image build configurations. No live Docker/DSS builds were run during development.
 
 ## Ensure plugins are installed

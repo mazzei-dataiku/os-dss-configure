@@ -1,0 +1,16 @@
+{
+  "type": "container-exec",
+  "source": "build",
+  "tag": "dku-exec-base-${install_id_lower}-slim:dss-${dss_version}",
+  "with_r": false,
+  "with_cuda": false,
+  "with_xgboost_gpu_support": false,
+  "additional_args": [
+    "--without-py36",
+    "--without-py38",
+    "--without-py39",
+    "--without-py312",
+    "--with-py311",
+    "--with-py310"
+  ]
+}

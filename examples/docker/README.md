@@ -29,6 +29,7 @@ The R-enabled execution example uses the standard-shaped execution name; the no-
 |---|---|---|---|
 | `example-exec-python.json` | `container-exec` | Excluded | Explicit `build` |
 | `example-exec-r.json` | `container-exec` | Included | Common config default |
+| `example-exec-slim.json` | `container-exec` | Excluded | Explicit `build`; custom Python/GPU options |
 | `example-exec-cdn.json` | `container-exec` | Included | Explicit `cdn` |
 | `example-cde.json` | `cde` | Included | Common config default |
 | `example-api.json` | `api-deployer` | Included | Common config default |
@@ -63,7 +64,65 @@ Common `config.json` settings:
 - `download_dir: null` uses `${data_dir}/local/dss_configure/docker/downloads`. A custom value must be an absolute directory owned by the DSS account and not writable by others. Downloads use HTTPS with certificate verification. An optional existing `ca_bundle` override applies to CDN trust too.
 - `build_timeout` bounds each build/load client process; `download_timeout` is the download socket timeout, not a total transfer deadline. Local client termination does not guarantee Docker daemon-side work was cancelled. Inspect Docker after a timeout/interruption before retrying.
 
-Every definition requires `type`, `with_r`, and `tag`. Only supported typed overrides are accepted; there is no arbitrary shell command or extra-arguments field. Tags expand `${dss_version}` from `dss-version.json`, `${install_id}` from `install.ini`, and `${install_id_lower}` as its lowercase form. Repository names require lowercase, so the examples use `${install_id_lower}` before the colon. `${install_id}` remains available for tag portions where original casing is wanted; the actual DSS ID is never changed. No shell or environment expansion is performed. Tags must be distinct across your definitions. Existing `local/<name>` paths remain supported by the shared selector resolver, but new files go directly under `definitions/docker/`.
+Every definition requires `type`, `with_r`, and `tag`. Optional GPU fields and a validated `additional_args` token array are supported as described below. No shell command string is accepted. Tags expand `${dss_version}` from `dss-version.json`, `${install_id}` from `install.ini`, and `${install_id_lower}` as its lowercase form. Repository names require lowercase, so the examples use `${install_id_lower}` before the colon. `${install_id}` remains available for tag portions where original casing is wanted; the actual DSS ID is never changed. No shell or environment expansion is performed. Tags must be distinct across your definitions. Existing `local/<name>` paths remain supported by the shared selector resolver, but new files go directly under `definitions/docker/`.
+
+## GPU controls and additional arguments
+
+For custom builds, use explicit GPU fields and a list for options such as Python versions:
+
+```json
+{
+  "type": "container-exec",
+  "source": "build",
+  "tag": "dku-exec-base-${install_id_lower}-slim:dss-${dss_version}",
+  "with_r": false,
+  "with_cuda": false,
+  "with_xgboost_gpu_support": false,
+  "additional_args": [
+    "--without-py36",
+    "--without-py38",
+    "--without-py39",
+    "--without-py312",
+    "--with-py311",
+    "--with-py310"
+  ]
+}
+```
+
+This example represents the requested Python 3.10/3.11 flag choices, not a guarantee that excluding Python 3.12 is compatible with every DSS build. Choose versions required by your DSS release and code environments. Flag availability is checked against the installed help; incompatible package/runtime combinations can still fail during the actual build. Unspecified Python versions retain DSS defaults. Duplicate/conflicting flags for the same Python version are rejected.
+
+| JSON field | CLI behavior |
+|---|---|
+| `with_cuda: true` / `false` | `--with-cuda` / `--without-cuda` |
+| `cuda_version: "11.8"` | `--cuda-version 11.8`; requires `with_cuda: true` and an advertised version |
+| `with_xgboost_gpu_support: false` | `--without-xgboost-gpu-support` |
+| `with_xgboost_gpu_support: true` | Requires explicit CUDA enablement; uses DSS's CUDA-enabled XGBoost default (there is no positive CLI flag) |
+
+Omitted GPU fields retain DSS defaults. GPU controls and all additional customization require `source: build`; CDN mode uses the prebuilt image as provided. The existing simple JSON definitions continue to work unchanged.
+
+`additional_args` is an array of **individual argument tokens**, passed directly to `dssadmin`, without shell splitting, variable expansion, or evaluation. Supported options are:
+
+- Python `--with-pyXXX` / `--without-pyXXX` flags advertised by the installed DSS release.
+- `--build-from-image`, `--system-packages`, `--http-proxy`, `--https-proxy`, `--no-proxy`, and `--cran-mirror`, each followed by one value.
+- `--dockerfile-prepend`, `--dockerfile-append`, and `--copy-to-buildenv SOURCE DEST`. Fragment/copy sources must be existing absolute paths; copy destinations must stay relative to the build context.
+- Repeatable `--docker-build-opt` values limited to `--pull`, `--no-cache`, `--progress=auto|plain|tty`, `--network=default|host|none`, and explicit `--build-arg=NAME=value` / `--label=NAME=value` assignments.
+
+For example:
+
+```json
+"additional_args": [
+  "--with-py311",
+  "--without-py39",
+  "--system-packages", "htop,postgresql-devel",
+  "--dockerfile-append", "/data/dataiku/docker/site-fragment.Dockerfile",
+  "--copy-to-buildenv", "/data/dataiku/docker/custom file.txt", "custom file.txt",
+  "--docker-build-opt=--no-cache"
+]
+```
+
+Use `--docker-build-opt=--no-cache` as a single token for option values beginning with `--`. Repeated Docker build options and copy operations are supported. Core type/source/mode/builder/tag, R/GPU flags, target registries, source-image overrides, push/output overrides, and arbitrary commands cannot be injected through the additional list. Select core behavior through its JSON fields; sources remain build/CDN and the builder remains DOCKER. Registry-download/build-push modes and other builders are not introduced by this extension.
+
+Additional option values are redacted in run logs because proxies, mirrors, and build arguments may contain credentials. Their flags and public typed options remain visible. Consult your private definition for the original values when reconstructing a failed command; do not copy `[REDACTED]` placeholders as real values. Raw subprocess output remains private/transient and is not persisted.
 
 The helper checks the installed DSS `build-base-image --help` for the requested flags, verifies a Linux Docker server, and rejects Podman. It validates archive version/tag metadata and CPU architecture **before** loading, then verifies the loaded image references and the final requested image tag/ID/architecture. Downloads go to a private temporary file and are promoted to cache only after validation. Cached archives are revalidated before reuse and retained; a corrupt existing cache file is left untouched and reported. SHA-256 is logged as a local content fingerprint, not a vendor signature/checksum guarantee. No archive files or layers are extracted into the host filesystem.
 

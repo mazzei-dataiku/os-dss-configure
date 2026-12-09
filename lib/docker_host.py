@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from lib.config import ConfigureError
+from lib.docker_options import redact_build_command
 
 
 def command_reason(output):
@@ -31,7 +32,7 @@ class CommandRunner:
         self.log = log
 
     def run(self, args, timeout, stage):
-        self.log.record('docker_command', stage=stage, command=args, timeout_seconds=timeout)
+        self.log.record('docker_command', stage=stage, command=redact_build_command(args), timeout_seconds=timeout)
         # TemporaryFile is private and removed on close; large output spills to
         # disk rather than accumulating in memory. It is never copied to logs.
         with tempfile.TemporaryFile() as output:

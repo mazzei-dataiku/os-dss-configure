@@ -13,21 +13,23 @@ from lib.definitions import definition_file, read_definition
 from lib.docker_archive import obtain_archive, download
 from lib.docker_config import docker_settings, expand_tag, OVERRIDES, TYPES
 from lib.docker_host import CommandRunner
+from lib.docker_options import GPU_FIELDS, build_options, validate_capabilities, validate_input_files
 from lib.hostfiles import read_ini
 
-FIELDS = {'type', 'with_r', 'tag'} | OVERRIDES
+FIELDS = {'type', 'with_r', 'tag', 'additional_args'} | OVERRIDES | GPU_FIELDS
 
 
 def load_image(selector, root):
     body = read_definition(selector, root)
     if not isinstance(body, dict) or set(body) - FIELDS:
-        raise ConfigureError('Docker definition must contain type, with_r, tag, and only supported source/distribution/builder/archive_variant overrides.')
+        raise ConfigureError('Docker definition must contain type, with_r, tag, and only supported GPU/additional_args or source/distribution/builder/archive_variant options.')
     if body.get('type') not in TYPES:
         raise ConfigureError('Docker type must be container-exec, spark, api-deployer, or cde.')
     if type(body.get('with_r')) is not bool:
         raise ConfigureError('Docker definition requires an explicit with_r boolean.')
     if not isinstance(body.get('tag'), str) or not body['tag']:
         raise ConfigureError('Docker definition requires a distinct explicit image tag.')
+    build_options(body)
     return body
 
 
@@ -127,21 +129,26 @@ def build_base_image(config, selector, body, root, runtime, log, runner=None, fe
     values = docker_settings(config, {key: body[key] for key in OVERRIDES if key in body})
     if values['source'] == 'cdn' and not body['with_r']:
         raise ConfigureError('The supported CDN archive variants contain R. Use source build for a genuinely separate no-R image; --without-r is not treated as removing R from a prebuilt base.')
+    option_args, option_flags, option_groups = build_options(body, values['source'])
+    validate_input_files(option_groups)
     version, install_id = installation(config, runtime)
     tag = expand_tag(body['tag'], version, install_id)
     prevent_tag_collision(selector, root, tag, version, install_id)
     dssadmin = str(config.data_dir / 'bin/dssadmin')
     runner = runner or CommandRunner(config, log)
     r_flag = '--with-r' if body['with_r'] else '--without-r'
-    command = [dssadmin, 'build-base-image', '--type', body['type'], '--distrib', values['distribution'],
-               '--mode', 'use' if values['source'] == 'cdn' else 'build',
-               '--builder-type', values['builder'], '--tag', tag, r_flag]
+    command = [dssadmin, 'build-base-image', '--type', body['type']]
+    if values['source'] == 'build':
+        command += ['--distrib', values['distribution']]
+    command += ['--mode', 'use' if values['source'] == 'cdn' else 'build',
+                '--builder-type', values['builder'], '--tag', tag, r_flag, *option_args]
     work = private_directory(config.data_dir / 'local/dss_configure/docker')
     with locked(work, '.build.lock'):
         help_text = runner.run([dssadmin, 'build-base-image', '--help'], config.command_timeout, 'DSS build capability check')
-        required = ('--type', '--distrib', '--mode', '--builder-type', '--tag', r_flag)
-        if any(option not in help_text for option in required):
-            raise ConfigureError('Installed DSS build-base-image help does not advertise all requested flags; no archive loaded or image built.')
+        required = {'--type', '--mode', '--builder-type', '--tag', r_flag} | option_flags
+        if values['source'] == 'build':
+            required.add('--distrib')
+        validate_capabilities(help_text, required, body)
         server = json_output(runner.run(['docker', 'version', '--format', '{{json .Server}}'],
                                        config.command_timeout, 'Docker server check'), 'Docker server check')
         if 'podman' in json.dumps(server).lower() or server.get('Os') != 'linux':
@@ -167,6 +174,12 @@ def build_base_image(config, selector, body, root, runtime, log, runner=None, fe
         image_id = image_info(runner, config, tag, architecture)
         result = {'status': 'built', 'definition': selector, 'type': body['type'], 'source': values['source'],
                   'with_r': body['with_r'], 'tag': tag, 'image_id': image_id, 'architecture': architecture, 'dss_version': version}
+        if 'with_cuda' in body:
+            result['with_cuda'] = body['with_cuda']
+        if 'cuda_version' in body:
+            result['cuda_version'] = body['cuda_version']
+        if 'with_xgboost_gpu_support' in body:
+            result['with_xgboost_gpu_support'] = body['with_xgboost_gpu_support']
         if archive_result:
             result['archive'] = archive_result
         log.record('docker_build_complete', **result)
