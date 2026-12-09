@@ -9,12 +9,10 @@ Edit the local `config.json` (ignored by Git). `config.example.json` is the trac
 | Setting | Meaning |
 |---|---|
 | `data_dir` | Absolute DSS data-directory path. |
-| `install_dir` | Optional software directory, e.g. `/opt/dataiku-dss-15.3.0`. `null` discovers `DKUINSTALLDIR` from the selected data directory's `bin/env-default.sh` each invocation. |
-| `python` | Optional interpreter/wrapper override; `null` selects `${data_dir}/bin/python`. |
 | `host`, `port`, `scheme` | Local endpoint. Defaults: `localhost`, `11000`, `http`. HTTPS is supported with certificate verification enabled; the certificate must cover the configured hostname. |
-| `ca_bundle` | Optional absolute PEM CA bundle path for HTTPS, including dsscli subprocesses via `REQUESTS_CA_BUNDLE`. |
-| `python_paths` | Additional absolute library directories, normally empty. |
 | `command_timeout` | Timeout in seconds for local discovery and dsscli operations. |
+
+The script automatically discovers the active installation and uses `${data_dir}/bin/python`. No installation path or Python path configuration is needed for the normal setup. Advanced overrides (`install_dir`, `python`, `ca_bundle`, and `python_paths`) remain supported if needed; TLS certificate verification stays enabled.
 
 The Python path begins with `${data_dir}/lib/python` and `${install_dir}/python`. For the example layout this gives `/data/dataiku/dss_data/lib/python:/opt/dataiku-dss-15.3.0/python`. Spark/project paths are not required for these tasks. Only `dataikuapi` is imported; the internal `dataiku` package is not needed to construct the public client.
 
@@ -39,6 +37,14 @@ Alternatively, run `python3 dss_configure.py --test`; bootstrap re-launches with
 This explicitly creates a new connection on the same instance. The source must exist; the destination must not exist. The task copies parameters, permissions, and additional connection settings while retaining the new object's identity and creation metadata. Source settings, including encrypted values, stay in memory and are never printed. This clones configuration only: it does not copy datasets/data, test the backing database, or guarantee that external/user-scoped credentials work under the new name.
 
 The SDK requires creation followed by saving additional settings; these are not transactional. If completion fails, the new connection may remain partially configured. The CLI reports that condition without deleting or overwriting anything. Inspect the target before retrying.
+
+## Run logs
+
+Every invocation creates a private JSON-lines file in `logs/`, named with a UTC timestamp and a unique ID. The CLI prints its path to stderr. `logs/` is Git-ignored; the directory uses `0700` and files use `0600`.
+
+Logs record the command arguments, working directory, runtime discovery, API endpoint, execution steps, redacted results, and exit status. Bootstrap relaunches append to the same log. Failures include exception type and source-file/function/line locations, without exception bodies, source lines, local variables, or credential responses. Recognized secret fields and Dataiku API-key strings are redacted from persisted results. Instance metadata can still be sensitive: keep logs private and remove them when no longer needed. No automatic log deletion is performed.
+
+For a failed `--test`, share the failing step, error type, and frame locations from that run's log. Raw API exception messages are intentionally not written because they may contain secrets. A terminal `SIGKILL` or host failure can prevent the final exit record and key cleanup.
 
 ## Authentication and failures
 

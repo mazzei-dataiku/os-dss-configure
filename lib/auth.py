@@ -35,7 +35,7 @@ def parse_key(output):
 
 
 @contextmanager
-def temporary_admin_key(config):
+def temporary_admin_key(config, on_event=None):
     output = run_dsscli(config, ["api-key-create", "--output", "json", "--no-header",
                               "--label", "Command Line Configure", "--admin", "true",
                               "--description", "API Admin key to configure Dataiku from command line"])
@@ -45,6 +45,8 @@ def temporary_admin_key(config):
     try:
         if not isinstance(key.get("key"), str) or not key["key"]:
             raise ConfigureError("Created key has no usable credential; cleanup will be attempted.")
+        if on_event:
+            on_event("key_created")
         yield key["key"]
     except BaseException:
         operation_failed = True
@@ -53,11 +55,16 @@ def temporary_admin_key(config):
         try:
             run_dsscli(config, ["api-key-delete", key["id"]])
         except ConfigureError:
+            if on_event:
+                on_event("key_cleanup_failed", key_id=key["id"])
             message = "Temporary API key cleanup failed. Revoke key ID {} in DSS before continuing.".format(key["id"])
             if operation_failed:
                 import sys
                 print("ERROR: " + message, file=sys.stderr)
             else:
                 raise ConfigureError(message) from None
+        else:
+            if on_event:
+                on_event("key_deleted")
         finally:
             key.clear()

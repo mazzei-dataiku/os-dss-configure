@@ -14,6 +14,7 @@ import dss_configure
 from lib.auth import parse_key, temporary_admin_key
 from lib.config import Config, ConfigureError, load_config
 from tasks.connections import clone_connection
+from lib.runlog import redact
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -86,6 +87,17 @@ class CloneTests(unittest.TestCase):
         client.create_connection.return_value.delete.assert_not_called()
 
 
+class RunLogTests(unittest.TestCase):
+    def test_nested_credentials_and_keys_are_redacted(self):
+        value = {'result': {'api_key': 'hidden', 'password': 'hidden', 'name': 'safe',
+                            'nested': [{'authorization': 'hidden', 'url': 'dkuaps-example'}]}}
+        result = redact(value)
+        self.assertEqual(result['result']['name'], 'safe')
+        self.assertNotIn('hidden', json.dumps(result))
+        self.assertNotIn('dkuaps-example', json.dumps(result))
+        self.assertEqual(value['result']['password'], 'hidden')
+
+
 class ConfigTests(unittest.TestCase):
     def test_invalid_port_rejected(self):
         with tempfile.TemporaryDirectory() as root:
@@ -146,6 +158,22 @@ class DSSClient:
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
             env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), PYTHONDONTWRITEBYTECODE='1')
             result = subprocess.run([sys.executable, str(Path(dss_configure.__file__)), '--config', str(config), '--test'], capture_output=True, text=True, env=env)
+            log_path = next(line[len('Run log: '):] for line in result.stderr.splitlines() if line.startswith('Run log: '))
+            logs = Path(log_path).read_text()
+            self.assertNotIn('offline-secret', logs)
+            self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Path(log_path).parent.stat().st_mode & 0o777, 0o700)
+            events = [json.loads(line) for line in logs.splitlines()]
+            self.assertEqual(sum(e['event'] == 'invocation' for e in events), 2 if wrapper else 1)
+            self.assertEqual(events[-1]['event'], 'exit')
+            self.assertEqual(events[-1]['status'], result.returncode)
+            if not cleanup_fail:
+                self.assertTrue(any(e['event'] == 'key_deleted' for e in events))
+            if fail:
+                error = next(e for e in events if e['event'] == 'error')
+                self.assertEqual(error['stage'], 'instance information request')
+                self.assertEqual(error['error_type'], 'RuntimeError')
+                self.assertTrue(error['frames'])
             return result, trace.read_text().splitlines()
 
     def test_full_cli_discovery_key_client_info_cleanup(self):
