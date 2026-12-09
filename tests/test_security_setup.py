@@ -256,6 +256,43 @@ class HostTests(unittest.TestCase):
         self.assertEqual(self.security.read_text(), self.original)
         self.assertFalse(any('install-impersonation' in args or args[0] == 'systemctl' for args in self.commands))
 
+    def test_exact_stopped_supervisor_message_accepted_on_either_stream(self):
+        runner = self.host.runner
+        for manager in ('systemd', 'fleet_manager'):
+            for stream in ('stdout', 'stderr'):
+                with self.subTest(manager=manager, stream=stream):
+                    def stopped(args, **kwargs):
+                        if args[0] == 'runuser':
+                            message = 'dss: DSS supervisor is not running\n'
+                            return subprocess.CompletedProcess(args, 1, message if stream == 'stdout' else '', message if stream == 'stderr' else '')
+                        return runner(args, **kwargs)
+                    self.host.runner = stopped
+                    result = setup_mus(replace(self.config, service_manager=manager), self.host, self.log)
+                    self.assertEqual(result['status'], 'mus_os_ready')
+
+    def test_running_process_on_stderr_overrides_stopped_stdout(self):
+        runner = self.host.runner
+        def contradictory(args, **kwargs):
+            if args[0] == 'runuser':
+                return subprocess.CompletedProcess(args, 1, 'backend STOPPED\n', 'nginx RUNNING pid 123\n')
+            return runner(args, **kwargs)
+        self.host.runner = contradictory
+        with self.assertRaisesRegex(ConfigureError, 'still running'):
+            setup_mus(self.config, self.host, self.log)
+        self.assertEqual(self.security.read_text(), self.original)
+        self.assertFalse(any('install-impersonation' in args for args in self.commands))
+
+    def test_stderr_command_error_is_not_treated_as_stopped(self):
+        runner = self.host.runner
+        def inaccessible(args, **kwargs):
+            if args[0] == 'runuser':
+                return subprocess.CompletedProcess(args, 1, '', 'Permission denied\n')
+            return runner(args, **kwargs)
+        self.host.runner = inaccessible
+        with self.assertRaisesRegex(ConfigureError, 'Could not verify DSS is stopped'):
+            setup_mus(self.config, self.host, self.log)
+        self.assertEqual(self.security.read_text(), self.original)
+
     def test_fleet_manager_cgroups_does_not_create_standalone_boot_config(self):
         config = replace(self.config, service_manager='fleet_manager')
         self.boot.unlink()

@@ -78,7 +78,9 @@ def ensure_stopped(config, owner, host, require_service=False):
         raise ConfigureError('Unsupported service_manager; use systemd or fleet_manager.')
     status = host.command(['runuser', '-u', owner.pw_name, '--', str(config.data_dir / 'bin/dss'), 'status'],
                           config.command_timeout, allowed=(0, 1, 3))
-    output = status.stdout
+    # The DSS wrapper reports a stopped supervisor on stderr on some builds.
+    # Inspect both streams, without persisting their raw contents in run logs.
+    output = (status.stdout or "") + "\n" + (status.stderr or "")
     for line in output.splitlines():
         if re.search(r'\brunning\b', line, re.I) and not re.search(r'\bnot\s+running\b', line, re.I):
             raise ConfigureError('DSS processes are still running. Fleet Manager maintenance: run ' + str(config.data_dir / 'bin/dss') + ' stop as ' + owner.pw_name + ', then retry. Stopping dataiku-fm-agent.service does not stop DSS; the toolkit leaves the agent untouched.' if config.service_manager == 'fleet_manager' else 'DSS processes are still running; stop this instance before OS setup.')
