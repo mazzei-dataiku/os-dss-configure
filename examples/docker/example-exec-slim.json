@@ -9,7 +9,7 @@
     "--without-py36",
     "--without-py38",
     "--without-py39",
-    "--without-py312",
+    "--with-py312",
     "--with-py311",
     "--with-py310"
   ]

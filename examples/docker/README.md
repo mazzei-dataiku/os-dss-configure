@@ -82,14 +82,14 @@ For custom builds, use explicit GPU fields and a list for options such as Python
     "--without-py36",
     "--without-py38",
     "--without-py39",
-    "--without-py312",
+    "--with-py312",
     "--with-py311",
     "--with-py310"
   ]
 }
 ```
 
-This example represents the requested Python 3.10/3.11 flag choices, not a guarantee that excluding Python 3.12 is compatible with every DSS build. Choose versions required by your DSS release and code environments. Flag availability is checked against the installed help; incompatible package/runtime combinations can still fail during the actual build. Unspecified Python versions retain DSS defaults. Duplicate/conflicting flags for the same Python version are rejected.
+This example includes Python 3.10/3.11 plus Python 3.12 for the DSS built-in runtime. The supplied DSS 15.3.0 build output shows that disabling Python 3.12 leaves the generated built-in-environment step calling a missing `python3.12` executable. Keep Python 3.12 enabled for that build; installing 3.10/3.11 does not replace the built-in runtime. Choose versions required by your DSS release and code environments. Flag availability is checked against the installed help; incompatible package/runtime combinations can still fail during the actual build. Unspecified Python versions retain DSS defaults. Duplicate/conflicting flags for the same Python version are rejected.
 
 | JSON field | CLI behavior |
 |---|---|
@@ -130,6 +130,6 @@ Builds for one DSS data directory are serialized, and shared-cache downloads/loa
 
 Run logs record commands, stages, exit codes, archive identity, and verified image results. Raw build output is captured only in a private transient file and discarded because registry/package logs may contain credentials. Failures get fixed diagnostic hints; use the logged command interactively for detailed troubleshooting if needed. Builds can take considerably longer than ordinary API tasks.
 
-**No Docker prune, container/image removal, registry login/push, or DSS configuration changes are performed.** New custom tags must later be selected by the relevant DSS image build configuration. Base images need rebuilding after DSS upgrades; versioned tags help keep releases separate. No real Docker build, archive download/load, or DSS operation was executed during development.
+**No Docker prune, container/image removal, or DSS configuration changes are performed.** The helper does not issue a separate registry login/push command, but `dssadmin` uses the selected DSS image-builder configuration. In the supplied DSS 15.3.0 output, `--mode build --builder-type DOCKER` invokes `build_and_push` with the configured ECR registry. Therefore this command can authenticate to and push to registries through DSS even in build mode. Review the selected image-builder registry settings before running; build mode is not a local-only guarantee. New custom tags must later be selected by the relevant DSS image build configuration. Base images need rebuilding after DSS upgrades; versioned tags help keep releases separate. Automated tests use fake builders. Customer-supplied live output identified the Python 3.12 requirement and configured-registry behavior above; the corrected build still requires validation on the DSS host.
 
 References: [Dataiku image setup](https://doc.dataiku.com/dss/latest/containers/setup-k8s.html), [image customization](https://doc.dataiku.com/dss/latest/containers/custom-base-images.html), [image build configuration concepts](https://doc.dataiku.com/dss/latest/containers/concepts.html).

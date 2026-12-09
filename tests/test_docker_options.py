@@ -164,3 +164,20 @@ class DockerOptionsIntegrationTests(unittest.TestCase):
         args = next(args for args, stage in self.calls if stage == 'DSS base image build')
         self.assertNotIn('--distrib', args)
         self.assertIn('use', args)
+
+
+class BuiltinPythonRegressionTests(unittest.TestCase):
+    def test_slim_example_keeps_required_builtin_python(self):
+        import json
+        from pathlib import Path
+        body = json.loads((Path(__file__).resolve().parents[1] / 'examples/docker/example-exec-slim.json').read_text())
+        self.assertIn('--with-py312', body['additional_args'])
+        self.assertNotIn('--without-py312', body['additional_args'])
+
+    def test_missing_builtin_python_diagnostic_suppresses_raw_output(self):
+        from lib.docker_host import command_reason
+        output = 'build/_create-virtualenv.sh: line 13: python3.12: command not found\npassword=private-value https://private-host/'
+        reason = command_reason(output)
+        self.assertIn('--with-py312', reason)
+        self.assertNotIn('private-value', reason)
+        self.assertNotIn('private-host', reason)

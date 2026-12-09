@@ -1,5 +1,6 @@
 """Local command execution with private transient output and no raw build dumps."""
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -11,6 +12,8 @@ from lib.docker_options import redact_build_command
 
 def command_reason(output):
     value = output.lower()
+    if re.search(r'python3\.12[^\n]{0,80}(?:command not found|not found|no such file)', value):
+        return 'Python 3.12 is missing in the image build. This DSS built-in runtime requires it; replace --without-py312 with --with-py312 in additional_args and retry. Python 3.10/3.11 do not replace that built-in runtime.'
     if 'permission denied' in value:
         return 'Permission denied; check Docker socket access and file permissions for the DSS account.'
     if 'cannot connect to the docker daemon' in value or 'is the docker daemon running' in value:
