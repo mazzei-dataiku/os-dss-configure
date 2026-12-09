@@ -19,6 +19,7 @@ from tasks.clusters import register_and_attach, load_cluster, attach_cluster
 from tasks.connections import add_connection, load_connection, connection_path
 from tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential, CREDENTIAL_FIELDS
 from lib.definitions import definition_file
+from tasks.runtime_configs import load_runtime_definitions, configure_runtime
 from lib.passwords import prompt_encrypt_save, environment_password
 
 
@@ -39,6 +40,8 @@ def build_parser():
                          help="Build a named definition from definitions/docker/ using registry-build or CDN-use mode; no cleanup.")
     actions.add_argument("--install-plugins", action="store_true",
                          help="Ensure plugins from definitions/plugins/install_list.json and their required code environments are installed.")
+    actions.add_argument("--configure-containers", action="store_true", help="Merge local definitions/containers/ build, execution, and shared settings through the DSS API.")
+    actions.add_argument("--configure-spark", action="store_true", help="Merge local definitions/spark/ settings, reconciling supplied Spark driver hosts with this node.")
     actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
@@ -72,6 +75,11 @@ def run(args, log):
             stage = 'Docker definition loading'
             log.record('step', stage=stage, definition=args.build_base_image)
             definition = load_image(args.build_base_image, Path(__file__).resolve().parent / 'definitions/docker')
+        elif args.configure_containers or args.configure_spark:
+            domain = 'containers' if args.configure_containers else 'spark'
+            stage = domain + ' definition loading'
+            log.record('step', stage=stage)
+            definition = load_runtime_definitions(domain, Path(__file__).resolve().parent / 'definitions' / domain)
         elif args.install_plugins:
             stage = 'plugin install list loading'
             log.record('step', stage=stage)
@@ -98,7 +106,7 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'plugin installation' if args.install_plugins else 'messaging channel creation' if args.add_messaging_channel else 'connection creation')
+                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'cluster attachment' if args.attach_cluster else 'plugin installation' if args.install_plugins else 'messaging channel creation' if args.add_messaging_channel else 'container settings configuration' if args.configure_containers else 'Spark settings configuration' if args.configure_spark else 'connection creation')
                 log.record('step', stage=stage)
                 if args.test:
                     result = client.get_instance_info().raw
@@ -118,6 +126,9 @@ def run(args, log):
                         log.record('step', stage=stage)
                         return definition['channel_configuration'][field]
                     result = add_channel(client, definition, password_provider=prepare_channel_credential if (args.prompt_password or args.password_env) else None)
+                elif args.configure_containers or args.configure_spark:
+                    domain = 'containers' if args.configure_containers else 'spark'
+                    result = configure_runtime(client, config, domain, definition, log)
                 elif args.configure_mus:
                     result = configure_mus(client, config)
                 elif args.configure_cgroups:

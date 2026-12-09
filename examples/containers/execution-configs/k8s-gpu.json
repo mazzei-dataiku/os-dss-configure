@@ -1,0 +1,41 @@
+{
+  "name": "k8s-gpu",
+  "type": "KUBERNETES",
+  "properties": [],
+  "usableBy": "ALL",
+  "allowedGroups": [],
+  "workloadType": "ANY",
+  "dockerRuntimeConfig": {
+    "dockerTLSVerify": false,
+    "dockerNetwork": "",
+    "dockerResources": []
+  },
+  "kubernetesRuntimeConfig": {
+    "ensureNamespaceCompliance": true,
+    "createNamespace": true,
+    "namespaceLabels": [],
+    "kubernetesNamespace": "dssns-${dssUserLogin}",
+    "kubernetesResources": {
+      "memRequestMB": 500,
+      "memLimitMB": 2000,
+      "cpuRequest": 0.5,
+      "cpuLimit": 2,
+      "customLimits": [
+        {
+          "key": "nvidia.com/gpu",
+          "value": "1",
+          "isFinal": false,
+          "secret": false
+        }
+      ],
+      "customRequests": []
+    },
+    "hostPathVolumes": [],
+    "nodeSelector": "",
+    "enableCustomSHM": false,
+    "customSHMValueMB": -1
+  },
+  "DKU_TMPDIR": "/tmp",
+  "isFinal": false,
+  "imageBuildConfig": "default-image-build"
+}

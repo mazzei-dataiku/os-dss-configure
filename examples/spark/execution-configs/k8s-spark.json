@@ -1,0 +1,65 @@
+{
+  "name": "k8s-spark",
+  "description": "Spark on Kubernetes with per-user namespaces",
+  "conf": [
+    {
+      "key": "spark.executor.memory",
+      "value": "3g",
+      "isFinal": false,
+      "secret": false
+    },
+    {
+      "key": "spark.sql.shuffle.partitions",
+      "value": "40",
+      "isFinal": false,
+      "secret": false
+    },
+    {
+      "key": "spark.kubernetes.memoryOverheadFactor",
+      "value": "0.99",
+      "isFinal": false,
+      "secret": false
+    },
+    {
+      "key": "spark.port.maxRetries",
+      "value": "200",
+      "isFinal": false,
+      "secret": false
+    },
+    {
+      "key": "spark.driver.host",
+      "value": "__LOCAL_PRIVATE_IP__",
+      "isFinal": false,
+      "secret": false
+    },
+    {
+      "key": "spark.dku.driver.host",
+      "value": "__LOCAL_PRIVATE_IP__",
+      "isFinal": false,
+      "secret": false
+    }
+  ],
+  "kubernetesSettings": {
+    "managedKubernetes": true,
+    "managedNamespace": "dssns-${dssUserLogin}",
+    "authenticationMode": "DYNAMIC_SERVICE_ACCOUNT",
+    "ensureNamespaceCompliance": true,
+    "createNamespace": true,
+    "namespaceLabels": [],
+    "kubernetesResources": {
+      "memRequestMB": -1,
+      "memLimitMB": -1,
+      "cpuRequest": -1.0,
+      "cpuLimit": -1.0,
+      "customLimits": [],
+      "customRequests": []
+    },
+    "hostPathVolumes": [],
+    "enableCustomSHM": false,
+    "customSHMValueMB": -1
+  },
+  "cloudCredentialsSettings": {
+    "enabled": false
+  },
+  "imageBuildConfig": "default-image-build"
+}

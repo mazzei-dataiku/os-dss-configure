@@ -1,0 +1,15 @@
+{
+  "name": "default-image-build",
+  "baseImageType": "EXEC",
+  "imageBuilderType": "DOCKER",
+  "dockerBuilderConfig": {
+    "dockerTLSVerify": false,
+    "pushConfigs": [
+      {
+        "repositoryURL": "000000000000.dkr.ecr.us-west-2.amazonaws.com",
+        "prePushMode": "ECR"
+      }
+    ]
+  },
+  "properties": []
+}

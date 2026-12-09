@@ -1,0 +1,5 @@
+{
+  "defaultExecutionConfig": "k8s-nongpu",
+  "defaultExecutionConfigForVisualRecipesWorkloads": "k8s-nongpu",
+  "defaultExecutionConfigForExporters": "k8s-nongpu"
+}

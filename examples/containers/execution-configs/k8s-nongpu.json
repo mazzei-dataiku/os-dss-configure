@@ -1,0 +1,34 @@
+{
+  "name": "k8s-nongpu",
+  "type": "KUBERNETES",
+  "properties": [],
+  "usableBy": "ALL",
+  "allowedGroups": [],
+  "workloadType": "ANY",
+  "dockerRuntimeConfig": {
+    "dockerTLSVerify": false,
+    "dockerNetwork": "",
+    "dockerResources": []
+  },
+  "kubernetesRuntimeConfig": {
+    "ensureNamespaceCompliance": true,
+    "createNamespace": true,
+    "namespaceLabels": [],
+    "kubernetesNamespace": "dssns-${dssUserLogin}",
+    "kubernetesResources": {
+      "memRequestMB": 500,
+      "memLimitMB": 2000,
+      "cpuRequest": 0.5,
+      "cpuLimit": 2,
+      "customLimits": [],
+      "customRequests": []
+    },
+    "hostPathVolumes": [],
+    "nodeSelector": "",
+    "enableCustomSHM": false,
+    "customSHMValueMB": -1
+  },
+  "DKU_TMPDIR": "/tmp",
+  "isFinal": false,
+  "imageBuildConfig": "default-image-build"
+}

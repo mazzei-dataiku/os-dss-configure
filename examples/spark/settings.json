@@ -1,0 +1,12 @@
+{
+  "sparkEnabled": true,
+  "configForJupyter": "k8s-spark",
+  "configForSEK": "k8s-spark",
+  "configForInteractive": "k8s-spark",
+  "engineCreationSettings": {
+    "executionEngine": "SPARK_SUBMIT",
+    "executionConfig": "k8s-spark",
+    "useGlobalMetastore": false
+  },
+  "interactiveExecutionEngine": "SPARK_SUBMIT"
+}

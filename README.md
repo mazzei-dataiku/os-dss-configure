@@ -56,6 +56,16 @@ examples/                         # Tracked templates and instructions
 ├── clusters/
 │   ├── README.md
 │   └── example-eks.json
+├── containers/
+│   ├── README.md
+│   ├── settings.json
+│   ├── build-configs/default-image-build.json
+│   └── execution-configs/         # k8s-nongpu and k8s-gpu
+├── spark/
+│   ├── README.md
+│   ├── settings.json
+│   ├── build-configs/default-image-build.json
+│   └── execution-configs/k8s-spark.json
 ├── docker/
 │   ├── README.md
 │   └── example-exec-python.json   # Also R/CDN/CDE/API/Spark examples
@@ -72,6 +82,8 @@ definitions/                      # Created locally; entirely Git-ignored
 ├── messaging_channels/corporate-smtp.json
 ├── clusters/my-eks.json
 ├── docker/exec-base-python.json
+├── containers/                    # settings.json, build-configs/, execution-configs/
+├── spark/                         # settings.json, build-configs/, execution-configs/
 ├── docker/exec-base-r.json
 ├── plugins/install_list.json
 └── cgroups/cgroups-v2.json        # Optional override
@@ -130,6 +142,16 @@ The task lists current connections to verify API access and check the name, call
 Copy a single entry from an exported connection definition or `connections.json` into a separate JSON file. Supply `name`, `type`, and `params`; optional create fields are `usableBy`, `allowedGroups`, and `description`. Do not pass the entire name-to-definition mapping. `creationTag` is ignored as generated metadata. Other top-level settings are rejected rather than silently discarded: the public SDK creation method does not accept them, and this initial task intentionally performs no follow-up modifications. Preserve security restrictions; do not strip unsupported restrictions merely to make an export load.
 
 Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/` (Git-ignored), then select them with `--add-connection my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
+
+## Configure container and Spark execution
+
+`--configure-containers` loads `definitions/containers/`; `--configure-spark` loads `definitions/spark/`. Each domain has an optional `settings.json` for shared/default settings, `build-configs/` with one named image build object per JSON file, and `execution-configs/` with one named execution object per JSON file.
+
+The commands merge the specified objects/fields into `containerSettings` or `sparkSettings` through the DSS API, preserving unrelated configurations. Existing names can be updated; matching property keys are merged and no deletion operation is provided. Each change uses a private section backup, a concurrent-change check, and read-back verification. Identical reruns return `unchanged`. These commands save configuration; image building and workload tests are separate.
+
+The [container examples](examples/containers/README.md) provide `default-image-build` with dummy ECR settings plus `k8s-nongpu` and `k8s-gpu`. The [Spark examples](examples/spark/README.md) provide a separate `default-image-build` and `k8s-spark`. Both use per-user namespaces. Edit the copied ECR registry and review the optional default selections before running.
+
+For supplied Spark driver host lines, locally bound IPv4 addresses and DNS names resolving exclusively to this node are retained. Stale/nonlocal values and the `__LOCAL_PRIVATE_IP__` marker are replaced with an unambiguous detected private IPv4 address. Ambiguous detection stops saving. Corrections affect DSS only; local JSON stays reusable. See the Spark README for interface selection and connectivity limits.
 
 ## Build Docker base images
 
@@ -468,6 +490,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `examples/docker/README.md`: Docker build/source options and R/no-R variants.
 - `tasks/plugins.py`: store installation and required managed code-environment assignment from a local ID list.
 - `examples/plugins/README.md`: plugin list setup and execution instructions.
+- `tasks/runtime_configs.py`: named container/Spark configuration merges through general settings.
+- `lib/driver_host.py`: local IPv4/DNS validation and Spark driver host reconciliation.
 - `tasks/connections.py`: create-only connection task.
 - `tasks/messaging_channels.py`: create-only SMTP, Teams, and Slack webhook channels.
 - `tasks/clusters.py`: existing-EKS registration and a separate guarded Start/Attach attempt.
