@@ -1,4 +1,5 @@
 """Offline messaging creation, credential handling, and key lifecycle checks."""
+from tests import ROOT
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
 from copy import deepcopy
 import io
@@ -11,12 +12,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.config import Config, ConfigureError
-from lib.runlog import RunLog
-from tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.lib.runlog import RunLog
+from dss_configure.tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential
 
-ROOT = Path(dss_configure.__file__).parent
 
 
 class MessagingTests(unittest.TestCase):
@@ -135,11 +135,11 @@ class MessagingTests(unittest.TestCase):
 
     def test_hidden_prompts_and_empty_or_nonterminal_rejected(self):
         for channel_type, label in [('smtp', 'SMTP password: '), ('slack', 'Slack webhook URL: '), ('msft-teams', 'Teams webhook URL: ')]:
-            with patch('tasks.messaging_channels.getpass.getpass', return_value='private-value') as prompt:
+            with patch('dss_configure.tasks.messaging_channels.getpass.getpass', return_value='private-value') as prompt:
                 self.assertEqual(prompt_channel_credential(channel_type), 'private-value')
                 prompt.assert_called_once_with(label)
         for value in ['', EOFError()]:
-            with patch('tasks.messaging_channels.getpass.getpass') as prompt:
+            with patch('dss_configure.tasks.messaging_channels.getpass.getpass') as prompt:
                 if isinstance(value, Exception):
                     prompt.side_effect = value
                 else:
@@ -161,7 +161,7 @@ class MessagingTests(unittest.TestCase):
             path = Path(root) / 'channel.json'
             path.write_text(json.dumps(self.body))
             before = path.read_bytes()
-            with patch('dss_configure.definition_file', return_value=path), patch('lib.passwords.subprocess.run', return_value=subprocess.CompletedProcess([], 1 if failure == 'encryption' else 0, 'e:AES:test-encrypted', 'private-value')) as encrypt, patch.dict(os.environ, {'DSS_TEST_SMTP': 'private-value'}, clear=False), patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_channel', return_value=self.body), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('dss_configure.prompt_channel_credential', return_value='private-value'), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', ConfigureError('cleanup failed') if cleanup_failure else '']) as cli, redirect_stdout(stdout), redirect_stderr(stderr):
+            with patch('dss_configure.cli.definition_file', return_value=path), patch('dss_configure.lib.passwords.subprocess.run', return_value=subprocess.CompletedProcess([], 1 if failure == 'encryption' else 0, 'e:AES:test-encrypted', 'private-value')) as encrypt, patch.dict(os.environ, {'DSS_TEST_SMTP': 'private-value'}, clear=False), patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.load_channel', return_value=self.body), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.cli.prompt_channel_credential', return_value='private-value'), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', ConfigureError('cleanup failed') if cleanup_failure else '']) as cli, redirect_stdout(stdout), redirect_stderr(stderr):
                 log = RunLog(root, ['--add-messaging-channel', 'my-smtp', *extra])
                 try:
                     status = dss_configure.run(args, log)
@@ -198,7 +198,7 @@ class MessagingTests(unittest.TestCase):
 
     def test_bad_definition_fails_before_bootstrap_and_key_creation(self):
         args = dss_configure.build_parser().parse_args(['--add-messaging-channel', 'bad'])
-        with patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_channel', side_effect=ConfigureError('bad definition')), patch('dss_configure.bootstrap') as bootstrap, patch('dss_configure.temporary_admin_key') as key, redirect_stderr(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.load_channel', side_effect=ConfigureError('bad definition')), patch('dss_configure.cli.bootstrap') as bootstrap, patch('dss_configure.cli.temporary_admin_key') as key, redirect_stderr(io.StringIO()):
             self.assertEqual(dss_configure.run(args, MagicMock()), 1)
         bootstrap.assert_not_called()
         key.assert_not_called()
@@ -215,7 +215,7 @@ class MessagingTests(unittest.TestCase):
         def echo_fallback(*unused):
             warnings.warn('terminal unavailable', getpass.GetPassWarning)
             return 'private-value'
-        with patch('tasks.messaging_channels.getpass.getpass', echo_fallback), self.assertRaises(ConfigureError):
+        with patch('dss_configure.tasks.messaging_channels.getpass.getpass', echo_fallback), self.assertRaises(ConfigureError):
             prompt_channel_credential('slack')
 
     def test_task_leaves_file_management_to_credential_callback(self):
@@ -267,13 +267,13 @@ class MessagingTests(unittest.TestCase):
         self.assertEqual(json.loads(self.saved_bytes)['channel_configuration']['password'], 'e:AES:test-encrypted')
 
     def test_save_failure_prevents_creation_and_cleans_key(self):
-        with patch('lib.passwords.os.replace', side_effect=PermissionError()):
+        with patch('dss_configure.lib.passwords.os.replace', side_effect=PermissionError()):
             self.assertEqual(self.invoke(('--pass',))[0], 1)
         self.assertEqual(self.saved_bytes, self.before_bytes)
         self.client.create_messaging_channel.assert_not_called()
 
     def test_concurrent_json_change_during_encryption_is_preserved(self):
-        from lib.passwords import prompt_encrypt_save
+        from dss_configure.lib.passwords import prompt_encrypt_save
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'channel.json'
             path.write_text(json.dumps(self.body))
@@ -282,7 +282,7 @@ class MessagingTests(unittest.TestCase):
             def encrypt(*args, **kwargs):
                 path.write_text(json.dumps(changed))
                 return subprocess.CompletedProcess([], 0, 'e:AES:test-encrypted', '')
-            with patch('lib.passwords.subprocess.run', side_effect=encrypt), self.assertRaisesRegex(ConfigureError, 'changed'):
+            with patch('dss_configure.lib.passwords.subprocess.run', side_effect=encrypt), self.assertRaisesRegex(ConfigureError, 'changed'):
                 prompt_encrypt_save(Config(Path('/unused')), path, self.body, password='private-value', section='channel_configuration', field='password', identity_fields=('channel_id', 'channel_type'))
             self.assertEqual(json.loads(path.read_text()), changed)
             self.assertEqual(list(Path(root).glob('.password-*')), [])

@@ -1,4 +1,5 @@
 """Offline tests only: fake dsscli and SDK, no DSS or credentials required."""
+from tests import ROOT
 import contextlib
 import io
 import json
@@ -11,17 +12,17 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
-import dss_configure
-from lib.auth import parse_key, temporary_admin_key
-from lib.config import Config, ConfigureError, load_config
-from lib.runlog import redact
-from lib.passwords import prompt_encrypt_save, environment_password
-from tasks.connections import add_connection, load_connection
+from dss_configure import cli as dss_configure
+from dss_configure.lib.auth import parse_key, temporary_admin_key
+from dss_configure.lib.config import Config, ConfigureError, load_config
+from dss_configure.lib.runlog import redact
+from dss_configure.lib.passwords import prompt_encrypt_save, environment_password
+from dss_configure.tasks.connections import add_connection, load_connection
 
 
 class HelpTests(unittest.TestCase):
     def test_no_arguments_shows_help_without_logging_or_api(self):
-        with patch('dss_configure.RunLog') as log, patch('dss_configure.bootstrap') as runtime:
+        with patch('dss_configure.cli.RunLog') as log, patch('dss_configure.cli.bootstrap') as runtime:
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(dss_configure.main([]), 0)
@@ -31,14 +32,14 @@ class HelpTests(unittest.TestCase):
 
     def test_help_does_not_create_logs(self):
         for flag in ['-h', '--help']:
-            with self.subTest(flag=flag), patch('dss_configure.RunLog') as log:
+            with self.subTest(flag=flag), patch('dss_configure.cli.RunLog') as log:
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as error:
                     dss_configure.main([flag])
                 self.assertEqual(error.exception.code, 0)
                 log.assert_not_called()
 
     def test_invalid_arguments_do_not_create_logs(self):
-        with patch('dss_configure.RunLog') as log:
+        with patch('dss_configure.cli.RunLog') as log:
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                 dss_configure.main(['--unknown'])
             self.assertEqual(error.exception.code, 2)
@@ -48,7 +49,7 @@ class HelpTests(unittest.TestCase):
 class RemovedOptionsTests(unittest.TestCase):
     def test_removed_options_fail_before_logging(self):
         for argv in [['--config', '/tmp/other.json', '--test'], ['--clone-connection', 'source', 'target']]:
-            with self.subTest(argv=argv), patch('dss_configure.RunLog') as log:
+            with self.subTest(argv=argv), patch('dss_configure.cli.RunLog') as log:
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                     dss_configure.main(argv)
                 self.assertEqual(error.exception.code, 2)
@@ -66,7 +67,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn('credential-must-never-appear', str(error.exception))
 
     def test_cleanup_after_task_failure(self):
-        with patch('lib.auth.run_dsscli', side_effect=['[{"id":"test-id","key":"fake-value"}]', '']) as run:
+        with patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"test-id","key":"fake-value"}]', '']) as run:
             with self.assertRaisesRegex(RuntimeError, 'task failed'):
                 with temporary_admin_key(Config(Path('/unused'))) as key:
                     self.assertEqual(key, 'fake-value')
@@ -74,14 +75,14 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[1], ['api-key-delete', 'test-id'])
 
     def test_cleanup_when_key_value_missing(self):
-        with patch('lib.auth.run_dsscli', side_effect=['[{"id":"test-id"}]', '']) as run:
+        with patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"test-id"}]', '']) as run:
             with self.assertRaises(ConfigureError):
                 with temporary_admin_key(Config(Path('/unused'))):
                     self.fail('must not execute')
         self.assertEqual(run.call_count, 2)
 
     def test_cleanup_failure_is_failure(self):
-        with patch('lib.auth.run_dsscli', side_effect=['[{"id":"test-id","key":"fake-value"}]', ConfigureError('failed')]):
+        with patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"test-id","key":"fake-value"}]', ConfigureError('failed')]):
             with self.assertRaisesRegex(ConfigureError, 'cleanup failed'):
                 with temporary_admin_key(Config(Path('/unused'))):
                     pass
@@ -131,7 +132,7 @@ class EnvironmentPasswordTests(unittest.TestCase):
                  ['--add-connection', 'demo', '--pass', '--get-pass', 'DEMO_PASSWORD'],
                  ['--add-connection', 'demo', '--get-pass']]
         for argv in cases:
-            with self.subTest(argv=argv), patch('dss_configure.RunLog') as log:
+            with self.subTest(argv=argv), patch('dss_configure.cli.RunLog') as log:
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     dss_configure.main(argv)
                 log.assert_not_called()
@@ -143,7 +144,7 @@ class PasswordTests(unittest.TestCase):
             path = Path(root) / 'entry.json'
             body = {'name': 'demo', 'type': 'Snowflake', 'params': {}, 'creationTag': {'id': 'preserved'}}
             path.write_text(json.dumps(body))
-            with patch('lib.passwords.getpass.getpass', return_value='prompt-secret'), patch('lib.passwords.subprocess.run') as run:
+            with patch('dss_configure.lib.passwords.getpass.getpass', return_value='prompt-secret'), patch('dss_configure.lib.passwords.subprocess.run') as run:
                 run.return_value = subprocess.CompletedProcess([], 0, '[INFO] loaded\ne:AES:fake-encrypted\n', 'prompt-secret')
                 prompt_encrypt_save(Config(Path('/data/dss')), path, body)
             saved = path.read_text()
@@ -160,7 +161,7 @@ class PasswordTests(unittest.TestCase):
                 body = {'name': 'demo', 'params': {'password': 'old'}}
                 path.write_text(json.dumps(body))
                 before = path.read_bytes()
-                with patch('lib.passwords.getpass.getpass', return_value='prompt-secret'), patch('lib.passwords.subprocess.run') as run:
+                with patch('dss_configure.lib.passwords.getpass.getpass', return_value='prompt-secret'), patch('dss_configure.lib.passwords.subprocess.run') as run:
                     run.return_value = subprocess.CompletedProcess([], status, stdout, 'prompt-secret')
                     with self.assertRaises(ConfigureError) as error:
                         prompt_encrypt_save(Config(Path('/data/dss')), path, body)
@@ -174,14 +175,14 @@ class PasswordTests(unittest.TestCase):
             body = {'name': 'demo', 'params': {}}
             path.write_text(json.dumps(body))
             before = path.read_bytes()
-            with patch('lib.passwords.getpass.getpass', return_value=''), patch('lib.passwords.subprocess.run') as run:
+            with patch('dss_configure.lib.passwords.getpass.getpass', return_value=''), patch('dss_configure.lib.passwords.subprocess.run') as run:
                 with self.assertRaises(ConfigureError):
                     prompt_encrypt_save(Config(Path('/data/dss')), path, body)
             run.assert_not_called()
             self.assertEqual(path.read_bytes(), before)
 
     def test_pass_requires_add_connection_before_logging(self):
-        with patch('dss_configure.RunLog') as log, contextlib.redirect_stderr(io.StringIO()):
+        with patch('dss_configure.cli.RunLog') as log, contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 dss_configure.main(['--test', '--pass'])
             log.assert_not_called()
@@ -298,8 +299,8 @@ class DSSClient:
         return type('Info', (), {'raw': {'nodeType':'DESIGN'}})()
 ''')
             toolkit = root / 'toolkit'
-            shutil.copytree(Path(dss_configure.__file__).parent, toolkit,
-                            ignore=shutil.ignore_patterns('.git', 'logs', '__pycache__', 'config.json'))
+            shutil.copytree(ROOT, toolkit,
+                            ignore=shutil.ignore_patterns('.git', 'runtime', 'logs', '__pycache__', 'definitions', 'config.json'))
             config = toolkit / 'config.json'
             interpreter = sys.executable
             if wrapper:
@@ -322,12 +323,13 @@ class DSSClient:
             if prompt:
                 # Fake hidden terminal input in this offline subprocess only.
                 command = [sys.executable, '-c',
-                           'import sys; sys.path.insert(0, sys.argv.pop(1)); import lib.passwords; lib.passwords.getpass.getpass = lambda _: "prompt-secret-value"; import dss_configure; sys.exit(dss_configure.main())',
-                           str(toolkit), *arguments, '--pass']
-            result = subprocess.run(command, capture_output=True, text=True, env=env)
+                           'import sys; sys.dont_write_bytecode=True; sys.path.insert(0, sys.argv.pop(1)); import dss_configure.lib.passwords; dss_configure.lib.passwords.getpass.getpass = lambda _: "prompt-secret-value"; from dss_configure import cli; sys.exit(cli.main())',
+                           str(toolkit / 'src'), *arguments, '--pass']
+            result = subprocess.run(command, capture_output=True, text=True, env=env, cwd=root)
             log_messages = [line for line in result.stderr.splitlines() if line.startswith('Run log: ')]
             self.assertEqual(len(log_messages), 1, result.stderr)
             log_path = log_messages[0][len('Run log: '):]
+            self.assertEqual(Path(log_path).parent.resolve(), (toolkit / 'runtime/logs').resolve())
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)
             self.assertNotIn('prompt-secret-value', logs + result.stdout + result.stderr)

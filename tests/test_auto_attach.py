@@ -1,4 +1,5 @@
 """Registration succeeds even when the subsequent guarded attachment warns."""
+from tests import ROOT
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from copy import deepcopy
 import io
@@ -8,14 +9,14 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.config import Config, ConfigureError
-from tasks.clusters import register_and_attach
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.tasks.clusters import register_and_attach
 
 
 class AutoAttachTests(unittest.TestCase):
     def setUp(self):
-        self.body = json.loads((Path(dss_configure.__file__).parent / 'examples/clusters/example-eks.json').read_text())
+        self.body = json.loads((ROOT / 'examples/clusters/example-eks.json').read_text())
         self.client = MagicMock(spec=['_session', 'list_plugins', 'list_clusters', 'create_cluster', 'get_cluster'])
         self.client._session = SimpleNamespace(request=MagicMock())
         self.client.list_plugins.return_value = [{'id': 'eks-clusters'}]
@@ -92,7 +93,7 @@ class AutoAttachTests(unittest.TestCase):
             yield self.client
         stdout = io.StringIO()
         stderr = io.StringIO()
-        with patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_cluster', return_value=self.body), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', '']) as cli, redirect_stdout(stdout), redirect_stderr(stderr):
+        with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.load_cluster', return_value=self.body), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', '']) as cli, redirect_stdout(stdout), redirect_stderr(stderr):
             self.assertEqual(dss_configure.run(args, self.log), 0)
         self.assertEqual(cli.call_args.args[1], ['api-key-delete', 'temp-id'])
         result = json.loads(stdout.getvalue())
@@ -106,5 +107,5 @@ class AutoAttachTests(unittest.TestCase):
         @contextmanager
         def fake_client(*unused):
             yield self.client
-        with patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_cluster', return_value=self.body), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', ConfigureError('cleanup failed')]), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.load_cluster', return_value=self.body), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', ConfigureError('cleanup failed')]), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(dss_configure.run(args, self.log), 1)

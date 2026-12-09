@@ -1,4 +1,5 @@
 """Offline runtime JSON merges, API persistence, examples, and key cleanup."""
+from tests import ROOT
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
 from copy import deepcopy
 import io
@@ -8,11 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.config import Config, ConfigureError
-from tasks.runtime_configs import load_runtime_definitions, merge_runtime, configure_runtime
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.tasks.runtime_configs import load_runtime_definitions, merge_runtime, configure_runtime
 
-ROOT = Path(dss_configure.__file__).parent
 
 
 class FakeClient:
@@ -217,11 +217,11 @@ class RuntimeConfigTests(unittest.TestCase):
     def test_host_changes_are_api_only_local_bundle_unchanged(self):
         bundle = load_runtime_definitions('spark', ROOT / 'examples/spark')
         before = deepcopy(bundle)
-        from lib.driver_host import reconcile_driver_hosts
+        from dss_configure.lib.driver_host import reconcile_driver_hosts
         def reconcile(executions, timeout):
             return reconcile_driver_hosts(executions, timeout, snapshot=lambda timeout: ({'10.2.3.4'}, '10.2.3.4'))
         client = FakeClient({'containerSettings':{'keep':True}})
-        with patch('tasks.runtime_configs.reconcile_driver_hosts', side_effect=reconcile):
+        with patch('dss_configure.tasks.runtime_configs.reconcile_driver_hosts', side_effect=reconcile):
             result = configure_runtime(client, self.config, 'spark', bundle, self.log)
         self.assertEqual(bundle, before)
         props = {p['key']:p['value'] for p in client.raw['sparkSettings']['executionConfigs'][0]['conf']}
@@ -242,7 +242,7 @@ class RuntimeConfigTests(unittest.TestCase):
                 @contextmanager
                 def fake_client(*unused):
                     yield client
-                with patch('dss_configure.load_config', return_value=self.config), patch('dss_configure.load_runtime_definitions', return_value=bundle), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temporary","key":"private-credential"}]','']) as cli, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                with patch('dss_configure.cli.load_config', return_value=self.config), patch('dss_configure.cli.load_runtime_definitions', return_value=bundle), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temporary","key":"private-credential"}]','']) as cli, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                     self.assertEqual(dss_configure.run(args, self.log), int(fail))
                 self.assertEqual(cli.call_args.args[1], ['api-key-delete','temporary'])
                 self.assertEqual(client.saves, 0 if fail else 1)
@@ -250,7 +250,7 @@ class RuntimeConfigTests(unittest.TestCase):
 
     def test_bad_definition_fails_before_bootstrap_or_key_creation(self):
         args = dss_configure.build_parser().parse_args(['--configure-spark'])
-        with patch('dss_configure.load_config', return_value=self.config), patch('dss_configure.load_runtime_definitions', side_effect=ConfigureError('invalid definition')), patch('dss_configure.bootstrap') as bootstrap, patch('dss_configure.temporary_admin_key') as key, redirect_stderr(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=self.config), patch('dss_configure.cli.load_runtime_definitions', side_effect=ConfigureError('invalid definition')), patch('dss_configure.cli.bootstrap') as bootstrap, patch('dss_configure.cli.temporary_admin_key') as key, redirect_stderr(io.StringIO()):
             self.assertEqual(dss_configure.run(args, self.log), 1)
         bootstrap.assert_not_called()
         key.assert_not_called()

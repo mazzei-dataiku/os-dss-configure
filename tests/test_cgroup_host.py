@@ -1,12 +1,13 @@
 """Emulated cgroup filesystem: no kernel files, chown, or services are touched."""
+from tests import ROOT
 import errno
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 
-from lib.cgroup_host import CgroupFS, prepare
-from lib.config import ConfigureError
+from dss_configure.host.cgroups import CgroupFS, prepare
+from dss_configure.lib.config import ConfigureError
 
 
 class EmulatedFS(CgroupFS):

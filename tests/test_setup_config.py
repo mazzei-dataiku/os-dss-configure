@@ -1,4 +1,5 @@
 """Interactive configuration tests with temporary files; no DSS calls."""
+from tests import ROOT
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -6,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from lib.config import ConfigureError
-from setup_config import configure, save_config
+from dss_configure.lib.config import ConfigureError
+from dss_configure.setup_config import configure, save_config
 
 
 class SetupConfigTests(unittest.TestCase):
@@ -64,7 +65,7 @@ class SetupConfigTests(unittest.TestCase):
 
     def test_unchanged_config_is_not_rewritten_or_backed_up(self):
         original = self.save_current(self.example)
-        with patch('setup_config.save_config') as save:
+        with patch('dss_configure.setup_config.save_config') as save:
             configure(self.root, self.ask(), self.output.append)
         save.assert_not_called()
         self.assertEqual(self.path.read_bytes(), original)
@@ -124,7 +125,7 @@ class SetupConfigTests(unittest.TestCase):
         original = self.save_current(self.example)
         changed = deepcopy(self.example)
         changed['port'] = 10000
-        with patch('setup_config.os.replace', side_effect=OSError('simulated failure')):
+        with patch('dss_configure.setup_config.os.replace', side_effect=OSError('simulated failure')):
             with self.assertRaises(OSError):
                 save_config(self.path, changed, original)
         self.assertEqual(self.path.read_bytes(), original)

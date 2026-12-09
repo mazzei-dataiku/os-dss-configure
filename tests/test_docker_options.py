@@ -1,4 +1,5 @@
 """Docker JSON option mapping and preflight checks, without invoking Docker/DSS."""
+from tests import ROOT
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -7,10 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from lib.config import Config, ConfigureError
-from lib.docker_host import CommandRunner
-from lib.docker_options import build_options, parse_additional, redact_build_command, validate_capabilities, validate_input_files
-from tasks.docker import build_base_image, load_image
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.lib.docker_host import CommandRunner
+from dss_configure.lib.docker_options import build_options, parse_additional, redact_build_command, validate_capabilities, validate_input_files
+from dss_configure.tasks.docker import build_base_image, load_image
 
 PYTHON_ARGS = ['--without-py36', '--without-py38', '--without-py39', '--without-py312', '--with-py311', '--with-py310']
 CORE_HELP = '--type --distrib --mode --builder-type --tag --with-r --without-r'
@@ -123,7 +124,7 @@ class DockerOptionsIntegrationTests(unittest.TestCase):
         self.calls = []
         self.runner = MagicMock()
         self.runner.run.side_effect = self.command
-        guard = patch('tasks.docker.validate_account')
+        guard = patch('dss_configure.tasks.docker.validate_account')
         guard.start()
         self.addCleanup(guard.stop)
 
@@ -159,7 +160,7 @@ class DockerOptionsIntegrationTests(unittest.TestCase):
         # Verify the source-specific command construction without downloading.
         self.body = {'type': 'container-exec', 'with_r': True, 'source': 'cdn', 'tag': 'exec:slim'}
         self.help = CORE_HELP.replace('--distrib ', '')
-        with patch('tasks.docker.obtain_archive', return_value=(self.root / 'archive.tar.gz', {'tags': [], 'sha256': 'fake-digest'})):
+        with patch('dss_configure.tasks.docker.obtain_archive', return_value=(self.root / 'archive.tar.gz', {'tags': [], 'sha256': 'fake-digest'})):
             self.build()
         args = next(args for args, stage in self.calls if stage == 'DSS base image build')
         self.assertNotIn('--distrib', args)
@@ -175,7 +176,7 @@ class BuiltinPythonRegressionTests(unittest.TestCase):
         self.assertNotIn('--without-py312', body['additional_args'])
 
     def test_missing_builtin_python_diagnostic_suppresses_raw_output(self):
-        from lib.docker_host import command_reason
+        from dss_configure.lib.docker_host import command_reason
         output = 'build/_create-virtualenv.sh: line 13: python3.12: command not found\npassword=private-value https://private-host/'
         reason = command_reason(output)
         self.assertIn('--with-py312', reason)

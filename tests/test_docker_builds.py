@@ -1,4 +1,5 @@
 """Offline Docker build/archive tests. No Docker, DSS, or external downloads."""
+from tests import ROOT
 from contextlib import redirect_stdout, redirect_stderr
 from copy import deepcopy
 import io
@@ -9,12 +10,12 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.config import Config, ConfigureError, config_from_dict
-from lib.docker_config import docker_settings, expand_tag
-from lib.docker_archive import inspect_archive, obtain_archive
-from lib.docker_host import command_reason
-from tasks.docker import build_base_image, load_image, validate_account, private_directory, locked
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError, config_from_dict
+from dss_configure.lib.docker_config import docker_settings, expand_tag
+from dss_configure.lib.docker_archive import inspect_archive, obtain_archive
+from dss_configure.lib.docker_host import command_reason
+from dss_configure.tasks.docker import build_base_image, load_image, validate_account, private_directory, locked
 
 VERSION = '15.3.0'
 BASE_TAG = 'dataiku-base:15.3.0-almalinux9-r4-py3.12'
@@ -72,7 +73,7 @@ class DockerBuildTests(unittest.TestCase):
         self.runner = Runner()
         self.log = MagicMock()
         self.fetch_calls = []
-        patcher = patch('tasks.docker.validate_account')
+        patcher = patch('dss_configure.tasks.docker.validate_account')
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -200,21 +201,21 @@ class DockerBuildTests(unittest.TestCase):
 
     def test_cli_build_bypasses_admin_key_and_api_client(self):
         args = dss_configure.build_parser().parse_args(['--build-base-image', 'exec'])
-        with patch('dss_configure.load_config', return_value=self.config), patch('dss_configure.load_image', return_value=self.body), patch('dss_configure.bootstrap', return_value=self.runtime), patch('dss_configure.build_base_image', return_value={'status': 'built'}) as build, patch('dss_configure.temporary_admin_key') as key, patch('dss_configure.api_client') as client, redirect_stdout(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=self.config), patch('dss_configure.cli.load_image', return_value=self.body), patch('dss_configure.cli.bootstrap', return_value=self.runtime), patch('dss_configure.cli.build_base_image', return_value={'status': 'built'}) as build, patch('dss_configure.cli.temporary_admin_key') as key, patch('dss_configure.cli.api_client') as client, redirect_stdout(io.StringIO()):
             self.assertEqual(dss_configure.run(args, self.log), 0)
         build.assert_called_once()
         key.assert_not_called()
         client.assert_not_called()
 
     def test_password_options_are_refused_for_builds(self):
-        with patch('dss_configure.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+        with patch('dss_configure.cli.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             dss_configure.main(['--build-base-image', 'exec', '--pass'])
         log.assert_not_called()
 
 
 class DockerExampleTagTests(unittest.TestCase):
     def test_examples_use_lowercase_install_id_and_distinct_versioned_tags(self):
-        root = Path(dss_configure.__file__).parent / 'examples/docker'
+        root = ROOT / 'examples/docker'
         actual_id = 'CYAVUhql2LE4mKJ1SZrIqXLH'
         expanded = {}
         for path in root.glob('*.json'):
@@ -268,7 +269,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertNotIn('token=secret', reason)
 
     def test_root_cannot_run_builds(self):
-        with patch('tasks.docker.sys.platform', 'linux'), patch('tasks.docker.os.getuid', return_value=0):
+        with patch('dss_configure.tasks.docker.sys.platform', 'linux'), patch('dss_configure.tasks.docker.os.getuid', return_value=0):
             with self.assertRaisesRegex(ConfigureError, 'non-root'):
                 validate_account(Config(Path('/unused')))
 
@@ -276,7 +277,7 @@ class ArchiveTests(unittest.TestCase):
 class CommandBoundaryTests(unittest.TestCase):
     def test_failed_command_output_is_not_persisted(self):
         import sys
-        from lib.docker_host import CommandRunner
+        from dss_configure.lib.docker_host import CommandRunner
         with tempfile.TemporaryDirectory() as root:
             root = Path(root).resolve()
             script = root / 'fake_build.py'
@@ -290,7 +291,7 @@ class CommandBoundaryTests(unittest.TestCase):
     def test_timeout_stops_only_the_started_client_and_reports_uncertainty(self):
         import sys
         import time
-        from lib.docker_host import CommandRunner
+        from dss_configure.lib.docker_host import CommandRunner
         with tempfile.TemporaryDirectory() as root:
             root = Path(root).resolve()
             script = root / 'fake_build.py'
@@ -302,6 +303,6 @@ class CommandBoundaryTests(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 10)
 
     def test_https_redirect_cannot_downgrade(self):
-        from lib.docker_archive import HTTPSRedirect
+        from dss_configure.lib.docker_archive import HTTPSRedirect
         with self.assertRaisesRegex(ConfigureError, 'non-HTTPS'):
             HTTPSRedirect().redirect_request(None, None, 302, '', {}, 'http://untrusted/archive')

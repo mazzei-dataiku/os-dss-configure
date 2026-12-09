@@ -8,7 +8,8 @@
   ansible.builtin.command:
     argv:
       - /usr/bin/python3
-      - /data/dataiku/os-dss-configure/os/setup_cgroups.py
+      - /data/dataiku/os-dss-configure/dss_configure.py
+      - --setup-cgroups-os
   register: dss_configure_cgroups_result
   changed_when: >-
     (dss_configure_cgroups_result.stdout | from_json).changed or

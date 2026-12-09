@@ -1,4 +1,5 @@
 """Guarded attach tests with fake SDK responses; never contact DSS or AWS."""
+from tests import ROOT
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
@@ -8,12 +9,12 @@ import unittest
 import tempfile
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.client import bounded_requests
-from lib.cluster_diagnostics import diagnose
-from lib.config import Config, ConfigureError
-from lib.runlog import RunLog
-from tasks.clusters import attach_cluster, EKS_ATTACH_TYPE
+from dss_configure import cli as dss_configure
+from dss_configure.lib.client import bounded_requests
+from dss_configure.lib.cluster_diagnostics import diagnose
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.lib.runlog import RunLog
+from dss_configure.tasks.clusters import attach_cluster, EKS_ATTACH_TYPE
 
 
 class AttachTests(unittest.TestCase):
@@ -168,7 +169,7 @@ class AttachTests(unittest.TestCase):
             yield self.client
         output = io.StringIO()
         stderr = io.StringIO()
-        with patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_cluster') as load, patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temporary-id","key":"fake-key"}]', '']) as cli, redirect_stdout(output), redirect_stderr(stderr):
+        with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.load_cluster') as load, patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temporary-id","key":"fake-key"}]', '']) as cli, redirect_stdout(output), redirect_stderr(stderr):
             self.assertEqual(dss_configure.run(args, self.log), 1)
         self.assertEqual(cli.call_args.args[1], ['api-key-delete', 'temporary-id'])
         load.assert_not_called()
@@ -178,7 +179,7 @@ class AttachTests(unittest.TestCase):
 
     def test_attach_action_is_explicit_and_password_flags_are_refused(self):
         for argv in (['--attach-cluster', 'id', '--add-cluster', 'demo'], ['--attach-cluster', 'id', '--pass']):
-            with self.subTest(argv=argv), patch('dss_configure.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            with self.subTest(argv=argv), patch('dss_configure.cli.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 dss_configure.main(argv)
             log.assert_not_called()
 

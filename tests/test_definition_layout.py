@@ -1,10 +1,11 @@
 """Check cgroups template selection after centralizing shared examples."""
+from tests import ROOT
 from pathlib import Path
 import tempfile
 import unittest
 
-from lib.config import ConfigureError
-from tasks.cgroups import definition_path
+from dss_configure.lib.config import ConfigureError
+from dss_configure.tasks.cgroups import definition_path
 
 
 class CgroupDefinitionSelectionTests(unittest.TestCase):

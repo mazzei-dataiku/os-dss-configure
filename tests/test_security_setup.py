@@ -1,4 +1,5 @@
 """Host-file simulations and fake SDK tests; never execute privileged commands."""
+from tests import ROOT
 from dataclasses import replace
 from copy import deepcopy
 import io
@@ -12,29 +13,29 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from lib.config import Config, ConfigureError, load_config, config_from_dict
-from lib.hostfiles import patch_ini, read_ini, regular_file, shell_values, write_atomic
-from lib.hostsetup import Host, setup_mus, setup_cgroups, main as host_main
-from lib.security_config import mus_settings, cgroup_settings
-from lib.settings import update_section
-from tasks.cgroups import configure_cgroups, merge_settings
-from tasks.mus import configure_mus
-import dss_configure
+from dss_configure.lib.config import Config, ConfigureError, load_config, config_from_dict
+from dss_configure.lib.hostfiles import patch_ini, read_ini, regular_file, shell_values, write_atomic
+from dss_configure.host.setup import Host, setup_mus, setup_cgroups, main as host_main
+from dss_configure.lib.security_config import mus_settings, cgroup_settings
+from dss_configure.lib.settings import update_section
+from dss_configure.tasks.cgroups import configure_cgroups, merge_settings
+from dss_configure.tasks.mus import configure_mus
+from dss_configure import cli as dss_configure
 
 
 class PrivilegeTests(unittest.TestCase):
     def test_nonroot_prints_root_session_alternative_without_loading_config(self):
         for operation in ('MUS', 'cgroups'):
-            with self.subTest(operation=operation), patch('lib.hostsetup.sys.platform', 'linux'), patch('lib.hostsetup.os.geteuid', return_value=1000), patch('lib.hostsetup.load_config') as load, redirect_stderr(io.StringIO()) as output:
-                self.assertEqual(host_main(operation, '/tmp/toolkit/os/setup_mus.py', []), 1)
+            with self.subTest(operation=operation), patch('dss_configure.host.setup.sys.platform', 'linux'), patch('dss_configure.host.setup.os.geteuid', return_value=1000), patch('dss_configure.host.setup.load_config') as load, redirect_stderr(io.StringIO()) as output:
+                self.assertEqual(host_main(operation, '/tmp/toolkit/dss_configure.py', []), 1)
                 load.assert_not_called()
                 self.assertIn('su -', output.getvalue())
                 self.assertIn('python3 /', output.getvalue())
                 self.assertIn('No configuration changes made', output.getvalue())
 
     def test_direct_root_enters_setup_without_using_sudo(self):
-        with patch('lib.hostsetup.sys.platform', 'linux'), patch('lib.hostsetup.os.geteuid', return_value=0), patch('lib.hostsetup.load_config', side_effect=ConfigureError('test boundary')) as load, patch('lib.hostsetup.subprocess.run') as command, redirect_stderr(io.StringIO()) as output:
-            self.assertEqual(host_main('MUS', '/tmp/toolkit/os/setup_mus.py', []), 1)
+        with patch('dss_configure.host.setup.sys.platform', 'linux'), patch('dss_configure.host.setup.os.geteuid', return_value=0), patch('dss_configure.host.setup.load_config', side_effect=ConfigureError('test boundary')) as load, patch('dss_configure.host.setup.subprocess.run') as command, redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(host_main('MUS', '/tmp/toolkit/dss_configure.py', []), 1)
             load.assert_called_once()
             command.assert_not_called()
             self.assertIn('test boundary', output.getvalue())
@@ -122,7 +123,7 @@ class FileTests(unittest.TestCase):
             path = Path(root).resolve() / 'config.json'
             path.write_text('{"data_dir":"/data/dss"}')
             self.assertIsNone(load_config(path).mus)
-        config = load_config(Path(dss_configure.__file__).parent / 'examples/config.example.json')
+        config = load_config(ROOT / 'examples/config.example.json')
         self.assertTrue(mus_settings(config)['auto_create_users'])
         self.assertIsNone(cgroup_settings(config)['memory_limit'])
 
@@ -168,10 +169,10 @@ class HostTests(unittest.TestCase):
         if os.geteuid() == 0:
             os.chown(self.data, owner_uid, os.getgid())
         self.owner = SimpleNamespace(pw_uid=owner_uid, pw_gid=os.getgid(), pw_name='dataiku')
-        self.patches = [patch('lib.hostsetup.pwd.getpwnam', return_value=self.owner),
-                        patch('lib.hostsetup.grp.getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())),
-                        patch('lib.hostsetup.regular_file', side_effect=lambda path, root_owned=False: regular_file(path)),
-                        patch('lib.hostsetup.private_host_directory', side_effect=lambda path, mode=0o755: Path(path).mkdir(mode=mode, exist_ok=True))]
+        self.patches = [patch('dss_configure.host.setup.pwd.getpwnam', return_value=self.owner),
+                        patch('dss_configure.host.setup.grp.getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())),
+                        patch('dss_configure.host.setup.regular_file', side_effect=lambda path, root_owned=False: regular_file(path)),
+                        patch('dss_configure.host.setup.private_host_directory', side_effect=lambda path, mode=0o755: Path(path).mkdir(mode=mode, exist_ok=True))]
         for item in self.patches:
             item.start()
             self.addCleanup(item.stop)
@@ -305,7 +306,7 @@ class HostTests(unittest.TestCase):
         mountinfo = self.host.path('/proc/self/mountinfo')
         mountinfo.parent.mkdir(parents=True)
         mountinfo.write_text('fixture')
-        with patch('lib.cgroup_host.prepare', return_value={'changed': True, 'hierarchy': '/sys/fs/cgroup/DSS'}) as prepare:
+        with patch('dss_configure.host.cgroups.prepare', return_value={'changed': True, 'hierarchy': '/sys/fs/cgroup/DSS'}) as prepare:
             result = setup_cgroups(config, self.host, self.log)
         self.assertEqual(result['status'], 'cgroups_fm_ready')
         prepare.assert_called_once_with(self.host.path('/sys/fs/cgroup'), 'DSS', self.owner, 'fixture')
@@ -318,7 +319,7 @@ class HostTests(unittest.TestCase):
 
     def test_fleet_manager_cgroups_requires_mus_before_kernel_changes(self):
         self.security.unlink()
-        with patch('lib.cgroup_host.prepare') as prepare:
+        with patch('dss_configure.host.cgroups.prepare') as prepare:
             with self.assertRaises(ConfigureError):
                 setup_cgroups(replace(self.config, service_manager='fleet_manager'), self.host, self.log)
         prepare.assert_not_called()
@@ -330,7 +331,7 @@ class HostTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 0, 'backend RUNNING\n', '')
             return runner(args, **kwargs)
         self.host.runner = running
-        with patch('lib.cgroup_host.prepare') as prepare:
+        with patch('dss_configure.host.cgroups.prepare') as prepare:
             with self.assertRaisesRegex(ConfigureError, 'still running'):
                 setup_cgroups(replace(self.config, service_manager='fleet_manager'), self.host, self.log)
         prepare.assert_not_called()
@@ -360,7 +361,7 @@ class HostTests(unittest.TestCase):
         self.assertEqual(self.security.read_text(), self.original)
 
     def test_failed_post_install_merge_restores_prior_security_policy(self):
-        with patch('lib.hostsetup.patch_ini', side_effect=ValueError('simulated merge error')):
+        with patch('dss_configure.host.setup.patch_ini', side_effect=ValueError('simulated merge error')):
             with self.assertRaises(ValueError):
                 setup_mus(self.config, self.host, self.log)
         self.assertEqual(self.security.read_text(), self.original)
@@ -518,7 +519,7 @@ class ApiTests(unittest.TestCase):
         client = FakeClient({'impersonation': {'enabled': True}, 'cgroupSettings': {'enabled': False, 'custom': 'keep',
                           'cgroups': [{'cgroupPathTemplate': 'DSS/workloads', 'limits': [{'key': 'cpu.max', 'value': '200000 100000'}]}]},
                           'unrelated': 123})
-        definition = Path(dss_configure.__file__).parent / 'examples/cgroups/example-cgroups-v2.json'
+        definition = ROOT / 'examples/cgroups/example-cgroups-v2.json'
         result = configure_cgroups(client, self.config, definition, meminfo)
         self.assertEqual(result['status'], 'configured')
         settings = client.raw['cgroupSettings']

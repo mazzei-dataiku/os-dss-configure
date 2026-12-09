@@ -1,4 +1,5 @@
 """Offline registration tests; no DSS/AWS calls or cluster lifecycle actions."""
+from tests import ROOT
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
 from copy import deepcopy
 import io
@@ -8,11 +9,11 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.config import Config, ConfigureError
-from tasks.clusters import add_cluster, load_cluster, cluster_path
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.tasks.clusters import add_cluster, load_cluster, cluster_path
 
-EXAMPLE = Path(dss_configure.__file__).parent / 'examples/clusters/example-eks.json'
+EXAMPLE = ROOT / 'examples/clusters/example-eks.json'
 
 
 class ClusterTests(unittest.TestCase):
@@ -145,20 +146,20 @@ class ClusterTests(unittest.TestCase):
         def fake_client(*unused):
             yield self.client
         self.client.create_cluster.side_effect = RuntimeError('private error body')
-        with patch('dss_configure.load_config', return_value=config), patch('dss_configure.load_cluster', return_value=self.body), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temporary-id","key":"fake-key"}]', '']) as cli, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=config), patch('dss_configure.cli.load_cluster', return_value=self.body), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temporary-id","key":"fake-key"}]', '']) as cli, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(dss_configure.run(args, MagicMock()), 1)
         self.assertEqual(cli.call_args.args[1], ['api-key-delete', 'temporary-id'])
         self.cluster.start.assert_not_called()
 
     def test_invalid_definition_fails_before_key_creation(self):
         args = dss_configure.build_parser().parse_args(['--add-cluster', 'missing'])
-        with patch('dss_configure.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.load_cluster', side_effect=ConfigureError('invalid definition')), patch('dss_configure.temporary_admin_key') as key, patch('dss_configure.bootstrap') as bootstrap, redirect_stderr(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.load_cluster', side_effect=ConfigureError('invalid definition')), patch('dss_configure.cli.temporary_admin_key') as key, patch('dss_configure.cli.bootstrap') as bootstrap, redirect_stderr(io.StringIO()):
             self.assertEqual(dss_configure.run(args, MagicMock()), 1)
         key.assert_not_called()
         bootstrap.assert_not_called()
 
     def test_cluster_action_excludes_password_options_and_other_actions(self):
         for argv in (['--add-cluster', 'demo', '--pass'], ['--add-cluster', 'demo', '--get-pass', 'PASSWORD'], ['--add-cluster', 'demo', '--test']):
-            with self.subTest(argv=argv), patch('dss_configure.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            with self.subTest(argv=argv), patch('dss_configure.cli.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 dss_configure.main(argv)
             log.assert_not_called()

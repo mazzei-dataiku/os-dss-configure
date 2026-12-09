@@ -1,14 +1,15 @@
 """Flat definitions and compatibility with existing private local/ files."""
+from tests import ROOT
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from lib.config import ConfigureError
-from lib.definitions import read_definition
-from tasks.connections import connection_path
-from tasks.clusters import cluster_path
+from dss_configure.lib.config import ConfigureError
+from dss_configure.lib.definitions import read_definition
+from dss_configure.tasks.connections import connection_path
+from dss_configure.tasks.clusters import cluster_path
 
 
 class DefinitionFileTests(unittest.TestCase):

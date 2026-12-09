@@ -13,7 +13,7 @@ Examples live here. Copy definitions to `definitions/docker/` (entirely Git-igno
 From the toolkit root:
 
 ```bash
-python3 setup_config.py  # Review/add the common docker settings first.
+python3 dss_configure.py --setup  # Review/add the common docker settings first.
 mkdir -p definitions/docker
 cp -n examples/docker/example-exec-python.json definitions/docker/exec-base-python.json
 cp -n examples/docker/example-exec-r.json definitions/docker/exec-base-r.json

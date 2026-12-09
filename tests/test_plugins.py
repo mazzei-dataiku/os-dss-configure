@@ -1,4 +1,5 @@
 """Fake plugin SDK and temporary descriptor files; no installs or DSS calls."""
+from tests import ROOT
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
 from copy import deepcopy
 import io
@@ -8,9 +9,9 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-import dss_configure
-from lib.config import Config, ConfigureError
-from tasks.plugins import install_plugins, load_install_list
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.tasks.plugins import install_plugins, load_install_list
 
 
 class Future:
@@ -274,7 +275,7 @@ class PluginTests(unittest.TestCase):
             yield self.client
         output = io.StringIO()
         stderr = io.StringIO()
-        with patch('dss_configure.load_config', return_value=self.config), patch('dss_configure.load_install_list', return_value=['plugin']), patch('dss_configure.bootstrap', return_value={}), patch('dss_configure.api_client', fake_client), patch('lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', '']) as cli, redirect_stdout(output), redirect_stderr(stderr):
+        with patch('dss_configure.cli.load_config', return_value=self.config), patch('dss_configure.cli.load_install_list', return_value=['plugin']), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temp-id","key":"fake-key"}]', '']) as cli, redirect_stdout(output), redirect_stderr(stderr):
             self.assertEqual(dss_configure.run(args, self.log), 1)
         self.assertEqual(cli.call_args.args[1], ['api-key-delete', 'temp-id'])
         self.assertEqual(json.loads(output.getvalue())['failed'], 1)
@@ -282,13 +283,13 @@ class PluginTests(unittest.TestCase):
 
     def test_empty_list_does_not_bootstrap_or_create_key(self):
         args = dss_configure.build_parser().parse_args(['--install-plugins'])
-        with patch('dss_configure.load_config', return_value=self.config), patch('dss_configure.load_install_list', return_value=[]), patch('dss_configure.bootstrap') as bootstrap, patch('dss_configure.temporary_admin_key') as key, redirect_stdout(io.StringIO()):
+        with patch('dss_configure.cli.load_config', return_value=self.config), patch('dss_configure.cli.load_install_list', return_value=[]), patch('dss_configure.cli.bootstrap') as bootstrap, patch('dss_configure.cli.temporary_admin_key') as key, redirect_stdout(io.StringIO()):
             self.assertEqual(dss_configure.run(args, self.log), 0)
         bootstrap.assert_not_called()
         key.assert_not_called()
 
     def test_password_options_and_other_actions_are_rejected(self):
         for argv in (['--install-plugins', '--pass'], ['--install-plugins', '--test']):
-            with patch('dss_configure.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            with patch('dss_configure.cli.RunLog') as log, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 dss_configure.main(argv)
             log.assert_not_called()

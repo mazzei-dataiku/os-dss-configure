@@ -1,4 +1,5 @@
 """Managed cloud credentials are per-execution config, validated and merged."""
+from tests import ROOT
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -6,12 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-import dss_configure
-from lib.config import Config, ConfigureError
-from tasks.runtime_configs import load_runtime_definitions, merge_runtime, configure_runtime
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import Config, ConfigureError
+from dss_configure.tasks.runtime_configs import load_runtime_definitions, merge_runtime, configure_runtime
 from tests.test_runtime_configs import FakeClient
 
-ROOT = Path(dss_configure.__file__).parent
 
 
 class SparkCredentialTests(unittest.TestCase):

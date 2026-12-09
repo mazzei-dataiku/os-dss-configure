@@ -8,13 +8,13 @@ Run the interactive helper after cloning or pulling updates:
 
 ```bash
 git pull
-python3 setup_config.py
+python3 dss_configure.py --setup
 python3 dss_configure.py --test
 ```
 
-`setup_config.py` walks every field in the tracked `examples/config.example.json`, including nested MUS/cgroup settings. Enter keeps your current value; missing fields are marked **NEW** and offer the example suggestion. Type a replacement value to change it. Booleans accept `yes`/`no`, lists use JSON arrays (such as `["dss_users"]`), and `null` leaves optional values unset. The memory budget must be chosen before cgroups API configuration.
+`dss_configure.py --setup` walks every field in the tracked `examples/config.example.json`, including nested MUS/cgroup settings. Enter keeps your current value; missing fields are marked **NEW** and offer the example suggestion. Type a replacement value to change it. Booleans accept `yes`/`no`, lists use JSON arrays (such as `["dss_users"]`), and `null` leaves optional values unset. The memory budget must be chosen before cgroups API configuration.
 
-The helper creates `config.json` when missing, preserves existing fields outside the template, validates the result, and asks before saving. Invalid JSON is left untouched. Declining or cancelling leaves the original file unchanged. Changed files are saved atomically with `0600` permissions and a private `config.json.backup-<id>` recovery copy. Both config and recovery copies are Git-ignored. Unchanged configurations are not rewritten. It uses standard Python, needs no DSS connection or API key, and reads/writes files beside the script regardless of the current directory. Run it as the account that owns your toolkit configuration.
+The helper creates `config.json` when missing, preserves existing fields outside the template, validates the result, and asks before saving. Invalid JSON is left untouched. Declining or cancelling leaves the original file unchanged. Changed files are saved atomically with `0600` permissions and a private `config.json.backup-<id>` recovery copy. Both config and recovery copies are Git-ignored. Unchanged configurations are not rewritten. It uses standard Python, needs no DSS connection or API key, and reads/writes files at the checkout root regardless of the current directory. Run it as the account that owns your toolkit configuration.
 
 You can also edit the local `config.json` directly. `examples/config.example.json` is the tracked template.
 
@@ -78,7 +78,7 @@ python3 dss_configure.py --enable containers
 python3 dss_configure.py --enable spark
 ```
 
-The helper can run before `config.json` or DSS is available. It does not bootstrap DSS Python, create an API key, call DSS, or create a run log. It copies tracked JSON templates only, with new directories `0700` and new files `0600`; READMEs remain under `examples/`. It prints `Created`/`Kept` paths and the feature README location without displaying configuration contents. Local objects still contain demo IDs/dummy values until edited. Printed commands are instructions, never executed automatically.
+The helper can run before `config.json` or DSS is available. It does not bootstrap DSS Python, create an API key, call DSS, or create a run log. It may initialize runtime/cache and archive legacy logs/cache as described below. It copies tracked JSON templates only, with new directories `0700` and new files `0600`; READMEs remain under `examples/`. It prints `Created`/`Kept` paths and the feature README location without displaying configuration contents. Local objects still contain demo IDs/dummy values until edited. Printed commands are instructions, never executed automatically.
 
 Existing files are never overwritten, even if they contain invalid JSON or older values. Where the existing loader supports legacy `local/` files, a matching legacy file is kept and used in the hints instead of creating a flat file that shadows it. Symlinked definition paths and file/directory collisions are refused. New files are published atomically without replacing a concurrently created file. If setup is interrupted or a filesystem error occurs after some copies, rerun it to complete missing copies.
 
@@ -199,10 +199,10 @@ For supplied Spark driver host lines, locally bound IPv4 addresses and DNS names
 
 ## Build Docker base images
 
-Named definitions under `definitions/docker/` select a DSS image type, R support, and a distinct output tag. Common defaults live in `config.json`'s `docker` section; `setup_config.py` offers the new fields after a pull.
+Named definitions under `definitions/docker/` select a DSS image type, R support, and a distinct output tag. Common defaults live in `config.json`'s `docker` section; `dss_configure.py --setup` offers the new fields after a pull.
 
 ```bash
-python3 setup_config.py
+python3 dss_configure.py --setup
 mkdir -p definitions/docker
 cp -n examples/docker/example-exec-python.json definitions/docker/exec-base-python.json
 cp -n examples/docker/example-exec-r.json definitions/docker/exec-base-r.json
@@ -362,10 +362,10 @@ For standalone DSS (`service_manager: "systemd"`), run from the toolkit director
 
 ```bash
 git pull
-python3 setup_config.py  # Review settings; preserve your working port (e.g. 10000).
+python3 dss_configure.py --setup  # Review settings; preserve your working port (e.g. 10000).
 sudo systemctl stop dataiku
-sudo python3 os/setup_mus.py
-sudo python3 os/setup_cgroups.py
+sudo python3 dss_configure.py --setup-mus-os
+sudo python3 dss_configure.py --setup-cgroups-os
 sudo systemctl start dataiku
 
 # Run these two commands as the configured DSS service account, not root.
@@ -373,15 +373,15 @@ python3 dss_configure.py --configure-mus
 python3 dss_configure.py --configure-cgroups
 ```
 
-If the DSS account cannot use sudo, use an existing root session or switch with `su -` (requires the root password and permission to switch). First run `git pull` and `python3 setup_config.py` as the toolkit/DSS account, then run the OS steps as root:
+If the DSS account cannot use sudo, use an existing root session or switch with `su -` (requires the root password and permission to switch). First run `git pull` and `python3 dss_configure.py --setup` as the toolkit/DSS account, then run the OS steps as root:
 
 ```bash
 su -
 # In the root shell; substitute your actual toolkit path and service name.
 cd /data/dataiku/os-dss-configure
 systemctl stop dataiku
-python3 os/setup_mus.py
-python3 os/setup_cgroups.py
+python3 dss_configure.py --setup-mus-os
+python3 dss_configure.py --setup-cgroups-os
 systemctl start dataiku
 exit
 
@@ -396,7 +396,7 @@ Substitute your configured service name in the manual systemctl commands. Both h
 
 ### Fleet Manager environments
 
-Set `"service_manager": "fleet_manager"` in `config.json`, or select it when running `python3 setup_config.py` after pulling updates. In this mode MUS setup skips **all systemctl calls** and does not require `/etc/dataiku/<installid>/dataiku-boot.conf`. Do not set `service_name` to `dataiku-fm-agent`: the agent and DSS are different processes, and agent status does not establish whether DSS is stopped. The toolkit never stops, starts, disables, or rewrites `dataiku-fm-agent.service`.
+Set `"service_manager": "fleet_manager"` in `config.json`, or select it when running `python3 dss_configure.py --setup` after pulling updates. In this mode MUS setup skips **all systemctl calls** and does not require `/etc/dataiku/<installid>/dataiku-boot.conf`. Do not set `service_name` to `dataiku-fm-agent`: the agent and DSS are different processes, and agent status does not establish whether DSS is stopped. The toolkit never stops, starts, disables, or rewrites `dataiku-fm-agent.service`.
 
 Stopping `dataiku-fm-agent.service` does **not** stop DSS. For direct DSS maintenance, run `${data_dir}/bin/dss stop` as the DSS Linux account and verify its status. For your example paths/account, these commands run from a root session:
 
@@ -405,7 +405,7 @@ cd /data/dataiku/os-dss-configure
 runuser -u dataiku -- /data/dataiku/dss_data/bin/dss stop
 runuser -u dataiku -- /data/dataiku/dss_data/bin/dss status
 # Proceed only after status confirms DSS is stopped.
-python3 os/setup_mus.py
+python3 dss_configure.py --setup-mus-os
 # Proceed only after setup succeeds.
 runuser -u dataiku -- /data/dataiku/dss_data/bin/dss start
 runuser -u dataiku -- python3 /data/dataiku/os-dss-configure/dss_configure.py --configure-mus
@@ -416,9 +416,9 @@ Substitute your configured `data_dir`, toolkit path, and DSS account. The helper
 
 ### Cgroups setup on Fleet Manager
 
-With `service_manager` set to `fleet_manager`, `os/setup_cgroups.py` prepares the configured cgroups v2 hierarchy directly. No systemctl command is used, no boot configuration is read/written, and no FM agent settings are changed.
+With `service_manager` set to `fleet_manager`, `--setup-cgroups-os` prepares the configured cgroups v2 hierarchy directly. No systemctl command is used, no boot configuration is read/written, and no FM agent settings are changed.
 
-1. Pull the toolkit and run `python3 setup_config.py` as its owner. Keep `service_manager` set to `fleet_manager`, confirm the cgroup root/name, and choose `cgroups.memory_limit` for the later API step.
+1. Pull the toolkit and run `python3 dss_configure.py --setup` as its owner. Keep `service_manager` set to `fleet_manager`, confirm the cgroup root/name, and choose `cgroups.memory_limit` for the later API step.
 2. Complete MUS OS setup and `--configure-mus` first. Cgroups v2 requires UIF/MUS for process placement across delegation boundaries.
 3. Stop DSS as its Linux account. Run the cgroups OS helper as root while DSS remains stopped.
 4. Start DSS as its Linux account, then run `--configure-cgroups` as that account.
@@ -430,7 +430,7 @@ cd /data/dataiku/os-dss-configure
 runuser -u dataiku -- /data/dataiku/dss_data/bin/dss stop
 runuser -u dataiku -- /data/dataiku/dss_data/bin/dss status
 # Proceed only when DSS is stopped.
-python3 os/setup_cgroups.py
+python3 dss_configure.py --setup-cgroups-os
 # Proceed only after setup succeeds.
 runuser -u dataiku -- /data/dataiku/dss_data/bin/dss start
 # Once DSS is ready:
@@ -448,7 +448,7 @@ Dataiku notes that Cloud Stacks can already manage cgroups. Review existing path
 
 ### What MUS setup changes
 
-`os/setup_mus.py` runs `${data_dir}/bin/dssadmin install-impersonation <dss_user>` as root to install/refresh the active DSS security module. It creates the configured auto-created-user group if missing; other allowed groups must already exist. When auto-creation is enabled, it ensures the configured home base/link directory exists and is root-owned and not writable by group/others. It does not rewrite existing Linux users, migrate existing homes, or manage LDAP/SSSD.
+`--setup-mus-os` runs `${data_dir}/bin/dssadmin install-impersonation <dss_user>` as root to install/refresh the active DSS security module. It creates the configured auto-created-user group if missing; other allowed groups must already exist. When auto-creation is enabled, it ensures the configured home base/link directory exists and is root-owned and not writable by group/others. It does not rewrite existing Linux users, migrate existing homes, or manage LDAP/SSSD.
 
 Before installation it backs up an existing `/etc/dataiku-security/<installid>/security-config.ini`. After installation it merges generated options with the prior file: existing unrelated sections/keys and comments survive; explicitly configured MUS values are applied; allowed groups/directories are extended without removing existing entries. An existing `dss_datadir` for another instance causes an abort. If the installer fails, restoration of the prior security file is attempted. Other installer side effects are not transactional and may need administrator inspection.
 
@@ -465,7 +465,7 @@ To configure the UI's **Pattern matching / All projects / `(.*)` / `dssuser_$1`*
 "auto_created_users_prefix": "dssuser_"
 ```
 
-Or run `python3 setup_config.py` and choose `prefix` for `mus.user_mapping`. Then run as the DSS account, while DSS is running:
+Or run `python3 dss_configure.py --setup` and choose `prefix` for `mus.user_mapping`. Then run as the DSS account, while DSS is running:
 
 ```bash
 python3 dss_configure.py --configure-mus
@@ -480,7 +480,7 @@ The Cloud Stacks UI warning also applies to API changes: managed startup/reconfi
 
 ### What cgroups setup changes
 
-For `service_manager: "systemd"`, `os/setup_cgroups.py` supports unified cgroups **v2 only** and verifies CPU/memory controller availability. It updates the exact `/etc/dataiku/<installid>/dataiku-boot.conf`, preserving unrelated settings and extending existing cgroup/controller lists. It sets `DSS_CGROUP_ROOT`, adds the configured hierarchy to `DSS_CGROUPS`, and enables CPU/memory controllers through `DSS_CGROUP_CONTROLLERS`.
+For `service_manager: "systemd"`, `--setup-cgroups-os` supports unified cgroups **v2 only** and verifies CPU/memory controller availability. It updates the exact `/etc/dataiku/<installid>/dataiku-boot.conf`, preserving unrelated settings and extending existing cgroup/controller lists. It sets `DSS_CGROUP_ROOT`, adds the configured hierarchy to `DSS_CGROUPS`, and enables CPU/memory controllers through `DSS_CGROUP_CONTROLLERS`.
 
 If `/etc/dataiku/<installid>/dataiku-boot.conf` is absent, the MUS helper can still run, but this cgroups boot helper stops with an explanatory error. The path belongs to DSS's optional boot-service installation; its absence alone does not establish how your node is managed. Older/custom services may use a different layout. Have an administrator inspect the existing unit before registering the DSS boot service with the active installation's `scripts/install/install-boot.sh`, or configure persistent delegation through the existing service. The toolkit does not invent a boot file or replace a service automatically. See [DSS boot-service setup](https://doc.dataiku.com/dss/latest/installation/custom/initial-install.html).
 
@@ -492,7 +492,7 @@ DSS's native boot service creates/delegates the hierarchy and enables its contro
 
 Changed host files receive private sibling copies named `*.dss-configure-backup-<id>` before atomic replacement; original file ownership and permissions are retained. Symlinked system configuration paths are rejected. Both OS helpers serialize setup for the same installation with a lock. Host changes across multiple files and the native installer are not one transaction: on failure inspect logs/backups before retrying.
 
-Root helper logs are private under `/var/log/dss-configure/<installid>/logs/`; service-account commands keep their existing toolkit `logs/`. Host logs record commands and exit codes without dumping security-file contents or raw installer output. API changes back up only the affected settings section under `${data_dir}/local/dss_configure/backups/` with `0600` files, compare fresh settings before saving, and read back the result. Matching settings return `unchanged`. Concurrent changes or uncertain save/read-back failures return nonzero; a recovery-copy path is reported. No automatic API rollback occurs.
+Root helper logs are private under `/var/log/dss-configure/<installid>/logs/`; service-account commands keep their existing toolkit `runtime/logs/`. Host logs record commands and exit codes without dumping security-file contents or raw installer output. API changes back up only the affected settings section under `${data_dir}/local/dss_configure/backups/` with `0600` files, compare fresh settings before saving, and read back the result. Matching settings return `unchanged`. Concurrent changes or uncertain save/read-back failures return nonzero; a recovery-copy path is reported. No automatic API rollback occurs.
 
 Development tests simulate files, groups, services, installer resets, and the API. They do not establish compatibility of a real systemd unit, security module, generated accounts, or cgroup enforcement. Verify startup, effective identity mapping, resource placement/limits, and reboot persistence on a development node before customer rollout.
 
@@ -502,7 +502,7 @@ References: [Dataiku MUS/UIF initial setup](https://doc.dataiku.com/dss/latest/u
 
 No arguments displays help and exits successfully. `-h`/`--help` also displays help. Neither creates logs, loads configuration, or connects to DSS. Invalid arguments are rejected before logging starts.
 
-Each DSS operation invocation creates a private JSON-lines file in `logs/`, named with a UTC timestamp and a unique ID. The CLI prints its path to stderr once per run, including when switching to the DSS Python interpreter. `logs/` is Git-ignored; the directory uses `0700` and files use `0600`.
+Each DSS operation invocation creates a private JSON-lines file in `runtime/logs/`, named with a UTC timestamp and a unique ID. The CLI prints its path to stderr once per run, including when switching to the DSS Python interpreter. `runtime/logs/` is Git-ignored; the directory uses `0700` and files use `0600`.
 
 Logs record the command arguments, working directory, runtime discovery, API endpoint, execution steps, redacted results, and exit status. Bootstrap relaunches append to the same log. Failures include exception type and source-file/function/line locations, without exception bodies, source lines, local variables, or credential responses. Recognized secret fields and Dataiku API-key strings are redacted from persisted results. Instance metadata can still be sensitive: keep logs private and remove them when no longer needed. No automatic log deletion is performed.
 
@@ -516,34 +516,55 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 
 ## Layout
 
-- `setup_config.py`: interactive local configuration creation and updates.
-- `dss_configure.py`: argument handling and task lifecycle.
-- `lib/feature_setup.py`: local feature definition preparation and edit/run hints, without DSS access or logs.
-- `bootstrap.py`: DSS discovery, interpreter selection, and import paths.
-- `lib/config.py`, `lib/auth.py`, `lib/client.py`: shared configuration, credentials, and client helpers.
-- `lib/passwords.py`: hidden prompt, local DSS encryption, and atomic JSON persistence.
-- `lib/hostsetup.py`, `lib/hostfiles.py`: privileged preparation and preserving file updates.
-- `lib/cgroup_host.py`: direct cgroups-v2 preparation/delegation for Fleet Manager.
-- `examples/fleet-manager/cgroups-setup-action.yml`: optional FM pre-start command adapter.
-- `examples/fleet-manager/mus-mapping-setup-action.yml`: optional FM after-start API mapping adapter.
-- `lib/security_config.py`, `lib/settings.py`: validation and isolated settings updates/backups.
-- `os/setup_mus.py`, `os/setup_cgroups.py`: explicit root entry points.
-- `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
-- `examples/`: tracked JSON examples and the default cgroups template.
-- `examples/cgroups/README.md`: cgroup template selection and optional local override instructions.
-- `tasks/docker.py`, `lib/docker_config.py`, `lib/docker_host.py`, `lib/docker_archive.py`: named local builds, validation, and CDN caching.
-- `examples/docker/README.md`: Docker build/source options and R/no-R variants.
-- `tasks/plugins.py`: store installation and required managed code-environment assignment from a local ID list.
-- `examples/plugins/README.md`: plugin list setup and execution instructions.
-- `tasks/runtime_configs.py`: named container/Spark configuration merges through general settings.
-- `lib/driver_host.py`: local IPv4/DNS validation and Spark driver host reconciliation.
-- `tasks/connections.py`: create-only connection task.
-- `tasks/messaging_channels.py`: create-only SMTP, Teams, and Slack webhook channels.
-- `tasks/clusters.py`: existing-EKS registration and a separate guarded Start/Attach attempt.
-- `lib/cluster_diagnostics.py`: allowlisted provider-error categories and operator guidance.
-- `definitions/clusters/`: cluster JSON definitions; all files are local and ignored by Git.
-- `definitions/connections/`: connection JSON definitions; all files are local and ignored by Git.
-- `tests/`: offline tests with fake CLI/SDK; no live DSS calls.
+```text
+os-dss-configure/
+├── README.md
+├── dss_configure.py                 # One main launcher; no pip install needed
+├── config.json                      # Local settings; ignored
+├── definitions/                     # Local feature JSON; ignored
+├── examples/                        # Tracked templates and instructions
+├── src/
+│   └── dss_configure/
+│       ├── __init__.py
+│       ├── cli.py                   # Argument handling and task lifecycle
+│       ├── paths.py                 # Checkout root discovery
+│       ├── bootstrap.py             # DSS Python/library discovery and re-launch
+│       ├── setup_config.py          # Configuration wizard implementation
+│       ├── lib/                     # Config, API/auth, logging, shared helpers
+│       ├── tasks/                   # Feature-specific API operations
+│       └── host/                    # Linux/root MUS and cgroups implementation
+├── tests/                           # Offline tests with fake CLI/SDK
+└── runtime/                         # Generated state; ignored
+    ├── logs/                        # Service-account run logs
+    ├── cache/                       # Python bytecode, including archived caches
+    └── legacy-logs/                 # Previous root logs, if present
+```
+
+The launcher loads the bundled package from `src/` directly. All configuration, example, definition, and runtime paths are resolved from the checkout root, not the current working directory. DSS interpreter re-launching returns through that same launcher. Use the root launcher rather than executing implementation modules directly.
+
+## Upgrade from the previous layout
+
+```bash
+git pull
+python3 dss_configure.py --setup
+python3 dss_configure.py --test
+```
+
+`config.json`, its existing backups, and every file under `definitions/` keep their paths and contents during the layout migration. The wizard still asks before saving any configuration changes. No definition migration, regeneration, or automatic JSON overwrite is performed.
+
+On the first non-help local/API command, owned legacy root `logs/` is moved intact into `runtime/legacy-logs/`. If that archive already exists, a unique suffix preserves both histories. Old bytecode directories at `__pycache__/`, `lib/__pycache__/`, `tasks/__pycache__/`, and `os/__pycache__/` are archived under `runtime/cache/legacy-*`. Only empty old `lib/`, `tasks/`, and `os/` directories are removed; other untracked files are left in place. A private lock serializes migration. Symlinked or unowned legacy paths are refused rather than followed or deleted. An interruption can leave a partially completed migration; rerun to complete remaining moves without replacing prior archives.
+
+New bytecode stays under `runtime/cache/`. Help and argument errors create no runtime files. `--setup` and `--enable` can create runtime/cache and archive old artifacts but create no run log or DSS key. Root OS commands disable bytecode writes and do not initialize repository runtime storage; their logs remain under `/var/log/dss-configure/<installid>/logs/`.
+
+The previous entry scripts are replaced by:
+
+| Previous command | Main launcher command |
+|---|---|
+| `python3 setup_config.py` | `python3 dss_configure.py --setup` |
+| `python3 os/setup_mus.py` | `python3 dss_configure.py --setup-mus-os` |
+| `python3 os/setup_cgroups.py` | `python3 dss_configure.py --setup-cgroups-os` |
+
+Run `--setup` and API commands as the toolkit/DSS account. Run the OS setup commands as root on Linux with DSS stopped, then start DSS explicitly before API configuration. Existing Fleet Manager actions using the old OS script must be updated to call the launcher with `--setup-cgroups-os`; the tracked adapter example has been updated. Pulling this repository does not change registered FM actions automatically.
 
 ## Offline verification
 

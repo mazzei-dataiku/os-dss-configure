@@ -1,12 +1,13 @@
 """Host reconciliation without real DNS, networking, or DSS operations."""
+from tests import ROOT
 from copy import deepcopy
 import json
 import subprocess
 import unittest
 from unittest.mock import patch
 
-from lib.config import ConfigureError
-from lib.driver_host import inspect_network, network_snapshot, resolve_ipv4, reconcile_driver_hosts, AUTO_HOST
+from dss_configure.lib.config import ConfigureError
+from dss_configure.lib.driver_host import inspect_network, network_snapshot, resolve_ipv4, reconcile_driver_hosts, AUTO_HOST
 
 
 def interface(name, *addresses):
@@ -39,7 +40,7 @@ class DriverHostTests(unittest.TestCase):
             self.assertEqual(result[0]['conf'][0]['value'],'10.1.2.3')
 
     def test_no_host_lines_means_no_detection_or_implicit_insertion(self):
-        with patch('lib.driver_host.network_snapshot') as snapshot:
+        with patch('dss_configure.lib.driver_host.network_snapshot') as snapshot:
             result, events = reconcile_driver_hosts([{'name':'custom','conf':[{'key':'spark.executor.memory','value':'3g'}]}],5)
         snapshot.assert_not_called()
         self.assertEqual(len(result[0]['conf']),1)
@@ -79,7 +80,7 @@ class DriverHostTests(unittest.TestCase):
                 inspect_network(addresses,[])
 
     def test_iproute_failure_and_dns_timeout_do_not_leak_output(self):
-        with patch('lib.driver_host.subprocess.run',side_effect=subprocess.TimeoutExpired(['ip'],5,output='private-credential')):
+        with patch('dss_configure.lib.driver_host.subprocess.run',side_effect=subprocess.TimeoutExpired(['ip'],5,output='private-credential')):
             with self.assertRaises(ConfigureError) as error:
                 network_snapshot(5)
             self.assertNotIn('private-credential',str(error.exception))
@@ -87,7 +88,7 @@ class DriverHostTests(unittest.TestCase):
 
     def test_network_snapshot_commands_have_timeout_and_no_shell(self):
         values=[json.dumps([interface('eth0','10.1.2.3')]),json.dumps([{'dev':'eth0'}])]
-        with patch('lib.driver_host.subprocess.run',side_effect=[subprocess.CompletedProcess([],0,value,'') for value in values]) as run:
+        with patch('dss_configure.lib.driver_host.subprocess.run',side_effect=[subprocess.CompletedProcess([],0,value,'') for value in values]) as run:
             self.assertEqual(network_snapshot(7)[1],'10.1.2.3')
         self.assertEqual(run.call_args_list[0].args[0],['ip','-j','-4','address','show','up'])
         for call in run.call_args_list:

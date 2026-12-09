@@ -1,4 +1,5 @@
 """Feature preparation preserves private files and never starts DSS work."""
+from tests import ROOT
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
@@ -9,13 +10,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import dss_configure
-from lib.config import ConfigureError
-from lib.feature_setup import enable_feature, FEATURES
-from tasks.runtime_configs import load_runtime_definitions
-from tasks.connections import load_connection
+from dss_configure import cli as dss_configure
+from dss_configure.lib.config import ConfigureError
+from dss_configure.lib.feature_setup import enable_feature, FEATURES
+from dss_configure.tasks.runtime_configs import load_runtime_definitions
+from dss_configure.tasks.connections import load_connection
 
-ROOT=Path(dss_configure.__file__).parent
 
 
 class FeatureSetupTests(unittest.TestCase):
@@ -111,7 +111,7 @@ class FeatureSetupTests(unittest.TestCase):
         def race(source,destination):
             Path(destination).write_text('concurrent-local-value')
             raise FileExistsError()
-        with patch('lib.feature_setup.os.link',side_effect=race):
+        with patch('dss_configure.lib.feature_setup.os.link',side_effect=race):
             result=self.enable('connections')
         self.assertEqual(result,{'created':0,'kept':1})
         path=self.project/'definitions/connections/my-snowflake.json'
@@ -127,7 +127,7 @@ class FeatureSetupTests(unittest.TestCase):
 
     def test_cli_works_before_config_without_logs_bootstrap_or_keys(self):
         stdout=io.StringIO()
-        with patch('dss_configure.__file__',str(self.project/'dss_configure.py')), patch('dss_configure.RunLog') as log, patch('dss_configure.load_config') as config, patch('dss_configure.bootstrap') as bootstrap, patch('dss_configure.temporary_admin_key') as key, redirect_stdout(stdout):
+        with patch('dss_configure.cli.project_root',return_value=self.project), patch('dss_configure.cli.RunLog') as log, patch('dss_configure.cli.load_config') as config, patch('dss_configure.cli.bootstrap') as bootstrap, patch('dss_configure.cli.temporary_admin_key') as key, redirect_stdout(stdout):
             self.assertEqual(dss_configure.main(['--enable','messaging-channels']),0)
         log.assert_not_called()
         config.assert_not_called()
@@ -139,14 +139,14 @@ class FeatureSetupTests(unittest.TestCase):
 
     def test_invalid_feature_and_incompatible_actions_have_no_side_effects(self):
         for args in [ ['--enable','unknown'], ['--enable','spark','--test'], ['--enable','spark','--pass'] ]:
-            with self.subTest(args=args),patch('dss_configure.enable_feature') as enable,patch('dss_configure.RunLog') as log,redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+            with self.subTest(args=args),patch('dss_configure.cli.enable_feature') as enable,patch('dss_configure.cli.RunLog') as log,redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
                 dss_configure.main(args)
             enable.assert_not_called()
             log.assert_not_called()
 
     def test_cli_os_error_reports_failure_without_logging(self):
         stderr=io.StringIO()
-        with patch('dss_configure.enable_feature',side_effect=PermissionError('private-value')),patch('dss_configure.RunLog') as log,redirect_stderr(stderr):
+        with patch('dss_configure.cli.project_root',return_value=self.project), patch('dss_configure.cli.enable_feature',side_effect=PermissionError('private-value')),patch('dss_configure.cli.RunLog') as log,redirect_stderr(stderr):
             self.assertEqual(dss_configure.main(['--enable','spark']),1)
         self.assertNotIn('private-value',stderr.getvalue())
         log.assert_not_called()
