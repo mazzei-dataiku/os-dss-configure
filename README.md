@@ -97,6 +97,46 @@ Copy a single entry from an exported connection definition or `connections.json`
 
 Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/local/` (Git-ignored), then select them with `--add-connection local/my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
 
+## Register an existing EKS cluster from JSON
+
+The EKS plugin must already be installed. `--add-cluster` creates a DSS cluster definition through the Python API; it does not install/update the plugin, provision AWS infrastructure, call Start/Attach, choose a default execution cluster, or configure Spark/container runtimes. Run while DSS is available, as the DSS service account.
+
+Use a private local definition to keep customer settings out of Git and avoid conflicts after pulls:
+
+```bash
+mkdir -p definitions/clusters/local
+cp definitions/clusters/dss-configure-demo-eks.json definitions/clusters/local/demo-eks.json
+# Edit the copied JSON for your existing AWS cluster and region.
+python3 dss_configure.py --add-cluster local/demo-eks
+```
+
+A `.json` suffix is optional. The filename selects the definition; its `name` is the DSS display name. `params.config.clusterId` is the **existing AWS EKS cluster name**, not a DSS identifier. The server-generated DSS identifier is returned in `cluster_id` after creation/read-back. The tracked example uses a demo DSS name, an example region, and a placeholder AWS name; edit them before use.
+
+```json
+{
+  "name": "dss-configure-demo-eks",
+  "type": "pycluster_eks-clusters_attach-eks-cluster",
+  "architecture": "KUBERNETES",
+  "params": {
+    "config": {
+      "connectionInfo": {
+        "mode": "INLINE",
+        "inlinedConfig": {"region": "us-west-2"}
+      },
+      "clusterId": "your-existing-eks-cluster"
+    }
+  }
+}
+```
+
+The top-level fields are limited to `name`, `type`, `architecture`, and `params`. This first implementation supports only the EKS attachment type and explicitly requires `KUBERNETES`. The plugin parameters follow the reference playbook; they remain provider-specific and need validation against your installed plugin version. Existing provider presets may be represented in `params`; the helper checks the AWS cluster name and the region for INLINE definitions, rather than inventing preset fields. When reusing an export, take only these create fields; generated IDs, runtime state, and other metadata are rejected. This task does not prompt for or encrypt AWS credentials. Keep credentials out of tracked definitions and use the intended AWS identity/preset when attachment is implemented later.
+
+Before creation, successful plugin/cluster list calls verify API access, confirm the plugin exists, and check the requested DSS name against existing names/IDs. An existing definition is refused, without modification or deletion. Authentication/network failures are not treated as absence. Creation calls `client.create_cluster(...)` once with an explicit Kubernetes architecture. Read-back uses the returned handle and checks that saved settings contain the requested values. Only a small registration summary is printed/logged; the JSON body and provider credentials are not dumped. `start_attach_performed` is always `false`.
+
+A timeout or failed/mismatched read-back may leave a created definition. Inspect Administration > Clusters before retrying; no automatic retry or rollback occurs. The standard temporary admin key is deleted on completion/failure. A successful registration does not verify AWS credentials, EKS reachability, Kubernetes permissions, or workload execution. No live DSS/AWS calls were made during development.
+
+API references: [cluster creation](https://developer.dataiku.com/latest/api-reference/python/client.html#dataikuapi.DSSClient.create_cluster), [managed cluster workflow](https://doc.dataiku.com/dss/latest/containers/managed-k8s-clusters.html).
+
 ## MUS and cgroups v2
 
 These tasks change instance security/resource settings. OS helpers run as root using system Python and do not acquire API keys. The main CLI continues to run as the DSS service account and uses temporary keys. No command automatically stops, starts, or restarts DSS.
@@ -307,6 +347,8 @@ Deletion failures produce a nonzero exit status and the key ID for manual revoca
 - `tasks/mus.py`, `tasks/cgroups.py`: service-account API configuration.
 - `definitions/cgroups/cgroups-v2.json`: local-workload placement template.
 - `tasks/connections.py`: create-only connection task.
+- `tasks/clusters.py`: create-only existing-EKS registration, without Start/Attach.
+- `definitions/clusters/`: cluster JSON definitions; private `local/` files are ignored by Git.
 - `definitions/connections/`: connection JSON definitions; private `local/` files are ignored by Git.
 - `tests/`: offline tests with fake CLI/SDK; no live DSS calls.
 

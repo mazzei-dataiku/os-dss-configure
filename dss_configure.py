@@ -13,6 +13,7 @@ from lib.config import ConfigureError, load_config
 from tasks.mus import configure_mus
 from tasks.cgroups import configure_cgroups
 from lib.runlog import RunLog, error_summary
+from tasks.clusters import add_cluster, load_cluster
 from tasks.connections import add_connection, load_connection, connection_path
 from lib.passwords import prompt_encrypt_save, environment_password
 
@@ -24,6 +25,8 @@ def build_parser():
                         help="Connect to DSS and print instance information as JSON.")
     actions.add_argument("--add-connection", metavar="DEFINITION",
                          help="Create a connection from definitions/connections/DEFINITION.json; never overwrite.")
+    actions.add_argument("--add-cluster", metavar="DEFINITION",
+                         help="Register an existing EKS cluster from definitions/clusters/DEFINITION.json; never Start/Attach.")
     actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
@@ -45,6 +48,10 @@ def run(args, log):
             stage = 'connection definition loading'
             log.record('step', stage=stage, definition=args.add_connection)
             definition = load_connection(args.add_connection, definitions_dir)
+        elif args.add_cluster:
+            stage = 'cluster definition loading'
+            log.record('step', stage=stage, definition=args.add_cluster)
+            definition = load_cluster(args.add_cluster, Path(__file__).resolve().parent / 'definitions/clusters')
         stage = 'DSS runtime bootstrap'
         log.record('step', stage=stage, data_dir=str(config.data_dir), interpreter=str(config.interpreter))
         runtime = bootstrap(config)
@@ -55,7 +62,7 @@ def run(args, log):
             stage = 'API client initialization'
             log.record('step', stage=stage)
             with api_client(config, key) as client:
-                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'connection creation')
+                stage = ('instance information request' if args.test else 'MUS API configuration' if args.configure_mus else 'cgroups API configuration' if args.configure_cgroups else 'cluster registration' if args.add_cluster else 'connection creation')
                 log.record('step', stage=stage)
                 if args.test:
                     result = client.get_instance_info().raw
@@ -63,6 +70,8 @@ def run(args, log):
                     result = configure_mus(client, config)
                 elif args.configure_cgroups:
                     result = configure_cgroups(client, config, Path(__file__).resolve().parent / 'definitions/cgroups/cgroups-v2.json')
+                elif args.add_cluster:
+                    result = add_cluster(client, definition)
                 else:
                     def prepare_password():
                         nonlocal stage

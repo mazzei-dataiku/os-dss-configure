@@ -5,3 +5,4 @@ config.json
 config.json.backup-*
 logs/
 definitions/connections/local/
+definitions/clusters/local/

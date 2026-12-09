@@ -1,0 +1,16 @@
+{
+  "name": "dss-configure-demo-eks",
+  "type": "pycluster_eks-clusters_attach-eks-cluster",
+  "architecture": "KUBERNETES",
+  "params": {
+    "config": {
+      "connectionInfo": {
+        "mode": "INLINE",
+        "inlinedConfig": {
+          "region": "us-west-2"
+        }
+      },
+      "clusterId": "your-existing-eks-cluster"
+    }
+  }
+}
