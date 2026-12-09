@@ -1,0 +1,64 @@
+"""Load machine-specific settings without storing credentials."""
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class ConfigureError(Exception):
+    """An operator-facing error whose message contains no credentials."""
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path
+    install_dir: object = None
+    python: object = None
+    port: int = 11000
+    host: str = "localhost"
+    scheme: str = "http"
+    ca_bundle: object = None
+    python_paths: tuple = ()
+    command_timeout: int = 60
+
+    @property
+    def interpreter(self):
+        return self.python or self.data_dir / "bin/python"
+
+    @property
+    def url(self):
+        return "{}://{}:{}".format(self.scheme, self.host, self.port)
+
+
+def load_config(path):
+    try:
+        raw = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        raise ConfigureError("Cannot read configuration JSON. Copy config.example.json to config.json and edit it.") from None
+    if not isinstance(raw, dict):
+        raise ConfigureError("Configuration must be a JSON object.")
+    allowed = {"data_dir", "install_dir", "python", "port", "host", "scheme", "ca_bundle", "python_paths", "command_timeout"}
+    if set(raw) - allowed:
+        raise ConfigureError("Configuration contains unrecognized fields.")
+    def directory(key, required=False):
+        value = raw.get(key)
+        if value is None and not required:
+            return None
+        if not isinstance(value, str) or not value or not Path(value).is_absolute():
+            raise ConfigureError(key + " must be an absolute path.")
+        return Path(value)
+    port = raw.get("port", 11000)
+    timeout = raw.get("command_timeout", 60)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ConfigureError("port must be an integer between 1 and 65535.")
+    if type(timeout) is not int or timeout <= 0:
+        raise ConfigureError("command_timeout must be a positive integer.")
+    host = raw.get("host", "localhost")
+    if host not in ("localhost", "127.0.0.1"):
+        raise ConfigureError("This initial version connects locally; host must be localhost or 127.0.0.1.")
+    if raw.get("scheme", "http") not in ("http", "https"):
+        raise ConfigureError("scheme must be http or https.")
+    paths = raw.get("python_paths", [])
+    if not isinstance(paths, list) or any(not isinstance(p, str) or not Path(p).is_absolute() for p in paths):
+        raise ConfigureError("python_paths must be a list of absolute paths.")
+    return Config(directory("data_dir", True), directory("install_dir"), directory("python"),
+                  port, host, raw.get("scheme", "http"), directory("ca_bundle"), tuple(paths), timeout)

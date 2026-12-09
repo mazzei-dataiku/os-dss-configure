@@ -1,0 +1,11 @@
+{
+  "data_dir": "/data/dataiku/dss_data",
+  "install_dir": null,
+  "python": null,
+  "host": "localhost",
+  "port": 11000,
+  "scheme": "http",
+  "ca_bundle": null,
+  "python_paths": [],
+  "command_timeout": 60
+}
