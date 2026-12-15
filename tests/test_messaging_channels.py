@@ -31,7 +31,7 @@ class MessagingTests(unittest.TestCase):
         self.client.get_messaging_channel.return_value = self.channel
 
     def test_examples_load_and_file_selection_uses_id_inside_json(self):
-        for name in ['smtp', 'teams', 'slack']:
+        for name in ['smtp', 'ses', 'teams', 'slack']:
             body = load_channel('example-' + name, ROOT / 'examples/messaging_channels')
             self.assertEqual(body['channel_id'], 'dss-configure-demo-' + name)
 
@@ -87,7 +87,7 @@ class MessagingTests(unittest.TestCase):
                 self.channel.delete.assert_not_called()
 
     def test_credentials_override_for_each_type_without_mutating_definition(self):
-        for example, field in [('smtp', 'password'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
+        for example, field in [('smtp', 'password'), ('ses', 'secretKey'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
             with self.subTest(example=example):
                 body = load_channel('example-' + example, ROOT / 'examples/messaging_channels')
                 before = deepcopy(body)
@@ -134,7 +134,7 @@ class MessagingTests(unittest.TestCase):
             load_channel('../outside', '/tmp')
 
     def test_hidden_prompts_and_empty_or_nonterminal_rejected(self):
-        for channel_type, label in [('smtp', 'SMTP password: '), ('slack', 'Slack webhook URL: '), ('msft-teams', 'Teams webhook URL: ')]:
+        for channel_type, label in [('smtp', 'SMTP password: '), ('aws-ses-mail', 'AWS SES secret key: '), ('slack', 'Slack webhook URL: '), ('msft-teams', 'Teams webhook URL: ')]:
             with patch('dss_configure.tasks.messaging_channels.getpass.getpass', return_value='private-value') as prompt:
                 self.assertEqual(prompt_channel_credential(channel_type), 'private-value')
                 prompt.assert_called_once_with(label)
@@ -228,7 +228,7 @@ class MessagingTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
 
     def test_cli_both_flags_encrypt_save_correct_field_and_create_with_ciphertext(self):
-        for kind, field in [('smtp', 'password'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
+        for kind, field in [('smtp', 'password'), ('ses', 'secretKey'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
             for extra in [('--pass',), ('--get-pass', 'DSS_TEST_SMTP')]:
                 with self.subTest(kind=kind, extra=extra):
                     self.setUp()
@@ -289,7 +289,7 @@ class MessagingTests(unittest.TestCase):
             self.assertEqual(self.body['channel_configuration']['password'], '')
 
     def test_existing_ciphertext_reused_as_is_without_flags(self):
-        for kind, field in [('smtp', 'password'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
+        for kind, field in [('smtp', 'password'), ('ses', 'secretKey'), ('teams', 'webhookUrl'), ('slack', 'webhookUrl')]:
             with self.subTest(kind=kind):
                 self.setUp()
                 self.body = load_channel('example-' + kind, ROOT / 'examples/messaging_channels')
@@ -301,3 +301,50 @@ class MessagingTests(unittest.TestCase):
                 self.assertEqual(self.saved_bytes, self.before_bytes)
                 self.assertEqual(self.encryption_calls, [])
                 self.assertEqual(self.client.create_messaging_channel.call_args.kwargs['channel_configuration'][field], 'e:AES:existing-instance-value')
+
+    def ses(self):
+        self.body = load_channel('example-ses', ROOT / 'examples/messaging_channels')
+        self.channel.id = self.body['channel_id']
+        self.channel.type = 'aws-ses-mail'
+        self.channel.get_settings.return_value.get_raw.return_value = deepcopy(self.body['channel_configuration'])
+
+    def test_ses_masked_credentials_do_not_fail_readback(self):
+        self.ses()
+        self.body['channel_configuration']['secretKey'] = 'e:AES:input-ciphertext'
+        saved = self.channel.get_settings.return_value.get_raw.return_value
+        saved['secretKey'] = 'e:AES:different-server-ciphertext'
+        saved['accessKey'] = '[REDACTED]'
+        result = add_channel(self.client, self.body)
+        self.assertEqual(result['type'], 'aws-ses-mail')
+        self.client.create_messaging_channel.assert_called_once_with(**self.body)
+        self.channel.send.assert_not_called()
+        self.channel.set_permissions.assert_not_called()
+        self.channel.delete.assert_not_called()
+
+    def test_ses_invalid_configuration_stops_during_definition_loading(self):
+        self.ses()
+        invalid = [('accessKey', ''), ('accessKey', None), ('regionOrEndpoint', ''),
+                   ('regionOrEndpoint', []), ('secretKey', 12), ('useCurrentUserAsSender', 'true'),
+                   ('sender', 3), ('authorizedDomain', ['example.com'])]
+        for field, value in invalid:
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as root:
+                body = deepcopy(self.body)
+                body['channel_configuration'][field] = value
+                (Path(root) / 'ses.json').write_text(json.dumps(body))
+                with self.assertRaises(ConfigureError):
+                    load_channel('ses', root)
+
+    def test_ses_create_failure_retains_encrypted_secret_and_cleans_key(self):
+        self.ses()
+        self.assertEqual(self.invoke(('--get-pass', 'DSS_TEST_SMTP'), failure='create')[0], 1)
+        self.assertEqual(json.loads(self.saved_bytes)['channel_configuration']['secretKey'], 'e:AES:test-encrypted')
+        self.client.create_messaging_channel.assert_called_once()
+        self.channel.delete.assert_not_called()
+
+    def test_ses_existing_id_does_not_prompt_encrypt_or_rewrite_json(self):
+        self.ses()
+        self.client.list_messaging_channels.return_value = [SimpleNamespace(id=self.body['channel_id'])]
+        self.assertEqual(self.invoke(('--pass',))[0], 1)
+        self.assertEqual(self.encryption_calls, [])
+        self.assertEqual(self.saved_bytes, self.before_bytes)
+        self.client.create_messaging_channel.assert_not_called()

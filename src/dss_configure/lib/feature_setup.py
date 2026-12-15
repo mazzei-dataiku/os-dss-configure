@@ -11,6 +11,7 @@ from dss_configure.lib.config import ConfigureError
 FEATURE_FILES = {
     'connections': [('connections/example-snowflake.json', 'connections/my-snowflake.json')],
     'messaging-channels': [('messaging_channels/example-smtp.json', 'messaging_channels/corporate-smtp.json'),
+                           ('messaging_channels/example-ses.json', 'messaging_channels/corporate-ses.json'),
                            ('messaging_channels/example-teams.json', 'messaging_channels/teams-notifications.json'),
                            ('messaging_channels/example-slack.json', 'messaging_channels/slack-notifications.json')],
     'clusters': [('clusters/example-eks.json', 'clusters/my-eks.json')],
@@ -31,6 +32,7 @@ FEATURES = tuple(FEATURE_FILES)
 RUN_COMMANDS = {
     'connections': ['python3 dss_configure.py --add-connection my-snowflake --pass'],
     'messaging-channels': ['python3 dss_configure.py --add-messaging-channel corporate-smtp --pass',
+                           'python3 dss_configure.py --add-messaging-channel corporate-ses --pass',
                            'python3 dss_configure.py --add-messaging-channel teams-notifications --pass',
                            'python3 dss_configure.py --add-messaging-channel slack-notifications --pass'],
     'clusters': ['python3 dss_configure.py --add-cluster my-eks'],
@@ -43,7 +45,7 @@ RUN_COMMANDS = {
 }
 NOTES = {
     'connections': 'Edit the DSS connection name/account and settings; --pass encrypts and saves the prompted password. --get-pass ENV_VARIABLE is also available.',
-    'messaging-channels': 'Choose the channel(s) you need. Edit channel_id and SMTP/webhook settings. --pass encrypts/saves the credential; --get-pass ENV_VARIABLE is also available.',
+    'messaging-channels': 'Choose the channel(s) you need. Edit channel_id and SMTP/SES/webhook settings; SES needs an AWS access key ID and region/endpoint. --pass encrypts/saves the credential; --get-pass ENV_VARIABLE is also available.',
     'clusters': 'Edit the DSS name, existing AWS EKS cluster name, and region. The EKS plugin must be installed. --add-cluster registers and attempts attachment; it does not provision EKS.',
     'plugins': 'Edit the plugin ID list. Installation may build required plugin code environments.',
     'docker': 'Review image tags and sources, then choose only the builds you need. Requires Linux/Docker access; CDN builds download/load images. No Docker cleanup is performed.',

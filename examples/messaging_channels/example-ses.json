@@ -1,0 +1,12 @@
+{
+  "channel_type": "aws-ses-mail",
+  "channel_id": "dss-configure-demo-ses",
+  "channel_configuration": {
+    "accessKey": "YOUR_AWS_ACCESS_KEY_ID",
+    "secretKey": "",
+    "regionOrEndpoint": "us-west-2",
+    "useCurrentUserAsSender": true,
+    "sender": "no-reply@example.com",
+    "authorizedDomain": "example.com"
+  }
+}

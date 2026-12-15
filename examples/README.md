@@ -15,7 +15,7 @@ Each call copies only missing JSON, preserves existing local files, and prints e
 | Example | Instructions |
 |---|---|
 | `config.example.json` | Run `python3 dss_configure.py --setup` from the toolkit root; it maintains the root `config.json`. |
-| `messaging_channels/example-*.json` | [SMTP, Teams, and Slack channels](messaging_channels/README.md) |
+| `messaging_channels/example-*.json` | [SMTP, SES, Teams, and Slack channels](messaging_channels/README.md) |
 | `connections/example-snowflake.json` | [Connection definitions](connections/README.md) |
 | `containers/` | [Container image build, execution, and shared settings](containers/README.md) |
 | `spark/` | [Spark image build, execution, and shared settings](spark/README.md) |

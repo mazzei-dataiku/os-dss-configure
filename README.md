@@ -57,12 +57,12 @@ vi definitions/messaging_channels/corporate-smtp.json
 python3 dss_configure.py --add-messaging-channel corporate-smtp --pass
 ```
 
-It also prepares Teams/Slack examples and shows their edit/run commands. Choose the channel(s) you need; no channel is created merely by enabling the feature.
+It also prepares SES and Teams/Slack examples and shows their edit/run commands. Choose the channel(s) you need; no channel is created merely by enabling the feature.
 
 | Feature | Local definitions / next action |
 |---|---|
 | `connections` | Snowflake example as `definitions/connections/my-snowflake.json`; edit and run `--add-connection`. |
-| `messaging-channels` | SMTP, Teams, and Slack JSON; edit and run the selected `--add-messaging-channel`. |
+| `messaging-channels` | SMTP, SES, Teams, and Slack JSON; edit and run the selected `--add-messaging-channel`. |
 | `clusters` | Existing EKS attachment example as `definitions/clusters/my-eks.json`; edit and run `--add-cluster`. |
 | `plugins` | `definitions/plugins/install_list.json`; edit and run `--install-plugins`. |
 | `docker` | Seven named base-image examples; choose the `--build-base-image` commands you need. |
@@ -96,7 +96,7 @@ examples/                         # Tracked templates and instructions
 │   └── example-snowflake.json
 ├── messaging_channels/
 │   ├── README.md
-│   └── example-smtp.json         # Also Teams and Slack webhook examples
+│   └── example-smtp.json         # Also SES, Teams, and Slack examples
 ├── clusters/
 │   ├── README.md
 │   └── example-eks.json
@@ -252,13 +252,13 @@ See [plugin examples and instructions](examples/plugins/README.md) and [Dataiku 
 
 ## Create messaging channels from JSON
 
-Copy one of the [SMTP, Teams, or Slack examples](examples/messaging_channels/README.md) into `definitions/messaging_channels/`, edit it, then run:
+Copy one of the [SMTP, SES, Teams, or Slack examples](examples/messaging_channels/README.md) into `definitions/messaging_channels/`, edit it, then run:
 
 ```bash
 python3 dss_configure.py --add-messaging-channel corporate-smtp --pass
 ```
 
-`--pass` prompts for the SMTP password or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Both flags use the local DSS encryption utility and atomically save the ciphertext into `channel_configuration.password` (SMTP) or `channel_configuration.webhookUrl` (Teams/Slack) with `0600` permissions before creation, matching connections. The API receives that encrypted value; neither plaintext nor ciphertext is logged. Ciphertext is specific to its DSS instance. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
+`--pass` prompts for the SMTP password, SES secret access key, or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Both flags use the local DSS encryption utility and atomically save the ciphertext into `channel_configuration.password` (SMTP), `channel_configuration.secretKey` (SES), or `channel_configuration.webhookUrl` (Teams/Slack) with `0600` permissions before creation, matching connections. The API receives that encrypted value; neither plaintext nor ciphertext is logged. Ciphertext is specific to its DSS instance. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
 
 ## Register an existing EKS cluster from JSON
 

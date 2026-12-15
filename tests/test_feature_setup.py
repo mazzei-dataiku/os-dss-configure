@@ -31,7 +31,7 @@ class FeatureSetupTests(unittest.TestCase):
         return enable_feature(feature,self.project,output=self.output.append)
 
     def test_each_feature_creates_expected_private_json_and_run_hints(self):
-        expected={'connections':1,'messaging-channels':3,'clusters':1,'plugins':1,'docker':7,'containers':4,'spark':3,'cgroups':1,'mus':0}
+        expected={'connections':1,'messaging-channels':4,'clusters':1,'plugins':1,'docker':7,'containers':4,'spark':3,'cgroups':1,'mus':0}
         for feature in FEATURES:
             with self.subTest(feature=feature):
                 result=self.enable(feature)
@@ -55,7 +55,7 @@ class FeatureSetupTests(unittest.TestCase):
         path.chmod(0o640)
         before=(path.read_bytes(),path.stat().st_mtime_ns,path.stat().st_mode)
         self.output.clear()
-        self.assertEqual(self.enable('messaging-channels'),{'created':0,'kept':3})
+        self.assertEqual(self.enable('messaging-channels'),{'created':0,'kept':4})
         self.assertEqual(before,(path.read_bytes(),path.stat().st_mtime_ns,path.stat().st_mode))
         self.assertNotIn('private-password-not-even-valid-json','\n'.join(self.output))
 

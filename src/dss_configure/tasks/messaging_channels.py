@@ -1,4 +1,4 @@
-"""Create SMTP, Teams, and Slack messaging channels; never modify/delete or send a message."""
+"""Create SMTP, SES, Teams, and Slack messaging channels; never modify/delete or send a message."""
 from copy import deepcopy
 import getpass
 import warnings
@@ -7,7 +7,7 @@ from dss_configure.lib.config import ConfigureError
 from dss_configure.lib.definitions import read_definition
 
 
-CREDENTIAL_FIELDS = {'smtp': 'password', 'msft-teams': 'webhookUrl', 'slack': 'webhookUrl'}
+CREDENTIAL_FIELDS = {'smtp': 'password', 'aws-ses-mail': 'secretKey', 'msft-teams': 'webhookUrl', 'slack': 'webhookUrl'}
 
 
 def load_channel(selector, root):
@@ -15,12 +15,24 @@ def load_channel(selector, root):
     if not isinstance(body, dict) or set(body) - {'channel_type', 'channel_id', 'channel_configuration'}:
         raise ConfigureError('Messaging definition must be one object containing channel_type, channel_id, and channel_configuration only.')
     if not isinstance(body.get('channel_type'), str) or body['channel_type'] not in CREDENTIAL_FIELDS:
-        raise ConfigureError('Messaging channel_type must be smtp, msft-teams, or slack.')
+        raise ConfigureError('Messaging channel_type must be smtp, aws-ses-mail, msft-teams, or slack.')
     if not isinstance(body.get('channel_id'), str) or not body['channel_id'].strip():
         raise ConfigureError('Messaging definition requires a nonempty channel_id.')
     settings = body.get('channel_configuration')
     if not isinstance(settings, dict):
         raise ConfigureError('Messaging definition requires a channel_configuration object.')
+    if body['channel_type'] == 'aws-ses-mail':
+        for field in ('accessKey', 'regionOrEndpoint'):
+            if not isinstance(settings.get(field), str) or not settings[field].strip():
+                raise ConfigureError('SES configuration requires a nonempty ' + field + ' string.')
+        if 'secretKey' in settings and not isinstance(settings['secretKey'], str):
+            raise ConfigureError('SES secretKey must be a string when supplied.')
+        if 'useCurrentUserAsSender' in settings and type(settings['useCurrentUserAsSender']) is not bool:
+            raise ConfigureError('SES useCurrentUserAsSender must be a boolean.')
+        for field in ('sender', 'authorizedDomain'):
+            if field in settings and not isinstance(settings[field], str):
+                raise ConfigureError('SES ' + field + ' must be a string when supplied.')
+        return body
     if body['channel_type'] != 'smtp':
         if 'useProxy' in settings and type(settings['useProxy']) is not bool:
             raise ConfigureError('Messaging useProxy must be a boolean.')
@@ -48,7 +60,7 @@ def prompt_channel_credential(channel_type):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
-            labels = {'smtp': 'SMTP password: ', 'msft-teams': 'Teams webhook URL: ', 'slack': 'Slack webhook URL: '}
+            labels = {'smtp': 'SMTP password: ', 'aws-ses-mail': 'AWS SES secret key: ', 'msft-teams': 'Teams webhook URL: ', 'slack': 'Slack webhook URL: '}
             value = getpass.getpass(labels[channel_type])
     except (EOFError, getpass.GetPassWarning):
         raise ConfigureError('--pass requires a terminal capable of hidden password entry.') from None
@@ -76,7 +88,7 @@ def add_channel(client, body, password_provider=None):
         if channel.id != channel_id or channel.type != body['channel_type']:
             raise ValueError()
         saved = channel.get_settings().get_raw()
-        if any(saved.get(field) != value for field, value in settings.items() if field not in ('password', 'webhookUrl', 'authorizationToken')):
+        if any(saved.get(field) != value for field, value in settings.items() if field not in set(CREDENTIAL_FIELDS.values()) | {'authorizationToken', 'accessKey'}):
             raise ValueError()
     except Exception:
         raise ConfigureError('Messaging channel creation returned successfully, but read-back verification failed. Inspect DSS before retrying; the channel was not deleted.') from None

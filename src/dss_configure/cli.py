@@ -53,7 +53,7 @@ def build_parser():
     actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
     passwords = parser.add_mutually_exclusive_group()
     passwords.add_argument("--pass", dest="prompt_password", action="store_true",
-                        help="Prompt, encrypt with local DSS, and save the password or webhook URL into the selected JSON before creation.")
+                        help="Prompt, encrypt with local DSS, and save the password, SES secret key, or webhook URL into the selected JSON before creation.")
     passwords.add_argument("--get-pass", dest="password_env", metavar="ENV_VARIABLE",
                            help="Read a credential from an exported variable, encrypt it, and save it into the selected JSON before creation.")
     return parser
