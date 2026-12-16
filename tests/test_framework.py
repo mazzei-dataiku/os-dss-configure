@@ -231,13 +231,12 @@ class ConnectionTests(unittest.TestCase):
     def test_existing_never_created_modified_or_deleted(self):
         client = MagicMock()
         client.list_connections.return_value = {'demo': {}}
-        with self.assertRaisesRegex(ConfigureError, 'already exists'):
-            add_connection(client, {'name': 'demo', 'type': 'Snowflake', 'params': {}})
+        prepare = MagicMock()
+        body = {'name': 'demo', 'type': 'Snowflake', 'params': {}}
+        self.assertEqual(add_connection(client, body, prepare=prepare),
+                         {'status': 'already_exists', 'connection': 'demo'})
         client.create_connection.assert_not_called()
         client.get_connection.assert_not_called()
-        prepare = MagicMock()
-        with self.assertRaises(ConfigureError):
-            add_connection(client, {'name': 'demo'}, prepare=prepare)
         prepare.assert_not_called()
 
     def test_permission_error_is_not_absence(self):
@@ -260,7 +259,7 @@ class ConnectionTests(unittest.TestCase):
 
 
 class OfflineIntegrationTests(unittest.TestCase):
-    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False, prompt=False, from_env=False, env_value="prompt-secret-value"):
+    def invoke(self, fail=False, cleanup_fail=False, wrapper=False, add=False, existing=False, prompt=False, from_env=False, env_value="prompt-secret-value", push=False, push_setup="containers", push_image=True):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             data = root / 'data'
@@ -307,6 +306,41 @@ class DSSClient:
             def get_settings(self): return self
             def get_raw(self): return {'type': 'Snowflake'}
         return Connection()
+    def get_general_settings(self):
+        from types import SimpleNamespace
+        build = {
+            'name': 'default-image-build', 'imageBuilderType': 'DOCKER',
+            'dockerBuilderConfig': {'pushConfigs': [{'repositoryURL': 'registry.example.com'}]},
+        }
+        raw = {}
+        setup = os.environ['TEST_PUSH_SETUP']
+        if setup in ('containers', 'incomplete'):
+            raw['containerSettings'] = {
+                'buildConfigs': [{**build, 'baseImageType': 'EXEC'}],
+                'executionConfigs': [
+                    {'name': 'k8s', 'type': 'KUBERNETES',
+                     'imageBuildConfig': 'default-image-build' if setup == 'containers' else 'missing'},
+                ],
+            }
+        elif setup == 'spark':
+            raw['sparkSettings'] = {
+                'sparkEnabled': True,
+                'buildConfigs': [{**build, 'baseImageType': 'SPARK'}],
+                'executionConfigs': [{'name': 'k8s-spark', 'imageBuildConfig': 'default-image-build',
+                                      'kubernetesSettings': {'managedKubernetes': True}}],
+            }
+        return SimpleNamespace(get_raw=lambda: raw)
+    def push_base_images(self):
+        with open(os.environ['TEST_TRACE'], 'a') as f:
+            f.write('push-submitted\\n')
+        class Future:
+            def wait_for_result(self):
+                with open(os.environ['TEST_TRACE'], 'a') as f:
+                    f.write('push-awaited\\n')
+                if os.environ.get('TEST_API_FAIL') == '1':
+                    raise RuntimeError('offline-secret')
+                return {'detail': 'offline-secret'}
+        return Future()
     def get_instance_info(self):
         if os.environ.get('TEST_API_FAIL') == '1':
             raise RuntimeError('offline-secret')
@@ -323,6 +357,20 @@ class DSSClient:
                 interpreter = None
             config.write_text(json.dumps({'data_dir': str(data), 'python': interpreter, 'port': 12345}))
             env = dict(os.environ, TEST_TRACE=str(trace), TEST_API_FAIL=str(int(fail)), TEST_CLEANUP_FAIL=str(int(cleanup_fail)), TEST_EXISTING=str(int(existing)), TEST_PROMPT=str(int(prompt or from_env)), PYTHONDONTWRITEBYTECODE='1')
+            if push:
+                (data / 'install.ini').write_text('[general]\ninstallid=offline\n')
+                docker = data / 'bin/docker'
+                docker.write_text('#!' + sys.executable + """
+import json, os, sys
+assert sys.argv[1:3] == ['image', 'ls']
+if os.environ['TEST_PUSH_IMAGE'] == '1':
+    prefix = 'spark' if os.environ['TEST_PUSH_SETUP'] == 'spark' else 'exec'
+    print(json.dumps({'Repository': 'dku-' + prefix + '-base-offline', 'Tag': 'dss-15.3.0-beta3'}))
+""")
+                docker.chmod(0o700)
+                env['PATH'] = str(docker.parent) + os.pathsep + env.get('PATH', '')
+                env['TEST_PUSH_SETUP'] = push_setup
+                env['TEST_PUSH_IMAGE'] = str(int(push_image))
             if from_env and env_value is not None:
                 env['DSS_TEST_PASSWORD'] = env_value
             else:
@@ -330,7 +378,7 @@ class DSSClient:
             local = toolkit / 'definitions/connections'
             local.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(toolkit / 'examples/connections/example-snowflake.json', local / 'demo-snowflake.json')
-            arguments = ['--add-connection', 'demo-snowflake'] if add else ['--test']
+            arguments = ['--push-base-images'] if push else ['--add-connection', 'demo-snowflake'] if add else ['--test']
             command = [sys.executable, str(toolkit / 'dss_configure.py'), *arguments]
             if from_env:
                 command += ['--get-pass', 'DSS_TEST_PASSWORD']
@@ -347,9 +395,9 @@ class DSSClient:
             logs = Path(log_path).read_text()
             self.assertNotIn('offline-secret', logs)
             self.assertNotIn('prompt-secret-value', logs + result.stdout + result.stderr)
-            if (prompt or from_env) and not existing and result.returncode == 0:
-                saved = json.loads((toolkit / 'definitions/connections/demo-snowflake.json').read_text())
-                self.assertEqual(saved['params']['password'], 'e:AES:offline-encrypted')
+            self.assertNotIn('e:AES:offline-encrypted', logs + result.stdout + result.stderr)
+            self.assertEqual((local / 'demo-snowflake.json').read_bytes(),
+                             (toolkit / 'examples/connections/example-snowflake.json').read_bytes())
             self.assertEqual(Path(log_path).stat().st_mode & 0o777, 0o600)
             self.assertEqual(Path(log_path).parent.stat().st_mode & 0o777, 0o700)
             events = [json.loads(line) for line in logs.splitlines()]
@@ -360,7 +408,7 @@ class DSSClient:
                 self.assertTrue(any(e['event'] == 'key_deleted' for e in events))
             if fail:
                 error = next(e for e in events if e['event'] == 'error')
-                self.assertEqual(error['stage'], 'instance information request')
+                self.assertEqual(error['stage'], 'base image push completion' if push else 'instance information request')
                 self.assertEqual(error['error_type'], 'RuntimeError')
                 self.assertTrue(error['frames'])
             return result, trace.read_text().splitlines()
@@ -383,14 +431,15 @@ class DSSClient:
                 self.assertIn('missing or empty', result.stderr)
                 self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
 
-    def test_prompt_encrypt_save_create_and_cleanup_end_to_end(self):
+    def test_prompt_encrypt_create_and_cleanup_end_to_end(self):
         result, trace = self.invoke(add=True, prompt=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(trace, ['api-key-create', 'password-encrypted', 'connection-created', 'api-key-delete'])
 
     def test_existing_connection_does_not_prompt_or_encrypt(self):
         result, trace = self.invoke(add=True, prompt=True, existing=True)
-        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "already_exists")
         self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
 
     def test_create_connection_end_to_end_and_cleanup(self):
@@ -401,9 +450,37 @@ class DSSClient:
 
     def test_existing_connection_end_to_end_is_unchanged(self):
         result, trace = self.invoke(add=True, existing=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('already exists', result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "already_exists")
         self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
+
+    def test_push_waits_for_completion_before_revoking_key(self):
+        for setup in ('containers', 'spark'):
+            with self.subTest(setup=setup):
+                result, trace = self.invoke(push=True, push_setup=setup)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {'status': 'completed'})
+                self.assertEqual(trace, ['api-key-create', 'push-submitted', 'push-awaited', 'api-key-delete'])
+
+    def test_push_does_not_submit_without_configured_runtime_and_its_image(self):
+        for setup, image, reason in (
+            ('none', True, 'Configure at least one'),
+            ('incomplete', True, 'Configure at least one'),
+            ('spark', False, 'Required local Docker base image not found'),
+        ):
+            with self.subTest(setup=setup, image=image):
+                result, trace = self.invoke(push=True, push_setup=setup, push_image=image)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(trace, ['api-key-create', 'api-key-delete'])
+
+    def test_push_failure_revokes_key_and_suppresses_raw_details(self):
+        result, trace = self.invoke(push=True, fail=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('base image push completion failed', result.stderr)
+        self.assertNotIn('offline-secret', result.stderr)
+        self.assertEqual(trace, ['api-key-create', 'push-submitted', 'push-awaited', 'api-key-delete'])
 
     def test_full_cli_discovery_key_client_info_cleanup(self):
         result, trace = self.invoke()

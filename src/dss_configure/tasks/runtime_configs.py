@@ -1,11 +1,13 @@
 """Merge named container/Spark settings from local JSON through the DSS API."""
 from copy import deepcopy
 import math
+import re
 from pathlib import Path
 
 from dss_configure.lib.config import ConfigureError
 from dss_configure.lib.definitions import read_definition
-from dss_configure.lib.driver_host import reconcile_driver_hosts
+from dss_configure.lib.driver_host import network_snapshot, reconcile_driver_hosts
+from dss_configure.lib.hostfiles import regular_file, write_atomic
 from dss_configure.lib.settings import update_section
 
 SECTIONS = {'containers': 'containerSettings', 'spark': 'sparkSettings'}
@@ -197,16 +199,99 @@ def merge_runtime(current, bundle, domain):
     return result
 
 
-def configure_runtime(client, config, domain, bundle, log):
+def configure_runtime(client, config, domain, bundle, log, *, driver_host=None):
     bundle = deepcopy(bundle)
     host_outcomes = []
-    if domain == 'spark':
-        bundle['executionConfigs'], host_outcomes = reconcile_driver_hosts(bundle['executionConfigs'], config.command_timeout)
-    result = update_section(client, config, SECTIONS[domain], lambda current: merge_runtime(current, bundle, domain))
-    result['build_configs'] = [item['name'] for item in bundle['buildConfigs']]
-    result['execution_configs'] = [item['name'] for item in bundle['executionConfigs']]
+    already_present = False
+
+    def provision(current):
+        nonlocal already_present, host_outcomes
+        if not isinstance(current, dict):
+            raise ConfigureError('Existing runtime settings have an unexpected structure.')
+        already_present = any(current.get(key) for key in (
+            'buildConfigs', 'executionConfigs', *DEFAULT_FIELDS[domain],
+        ))
+        if already_present and domain == 'containers':
+            return current
+        if domain == 'spark':
+            executions = current.get('executionConfigs', []) if already_present else bundle['executionConfigs']
+            if driver_host is None:
+                reconciled, host_outcomes = reconcile_driver_hosts(executions, config.command_timeout)
+            else:
+                reconciled, host_outcomes = reconcile_driver_hosts(
+                    executions, config.command_timeout,
+                    snapshot=lambda timeout: ({driver_host}, driver_host),
+                    resolver=lambda host, timeout: set(),
+                )
+            if already_present:
+                if host_outcomes:
+                    current['executionConfigs'] = reconciled
+                return current
+            bundle['executionConfigs'] = reconciled
+        return merge_runtime(current, bundle, domain)
+
+    result = update_section(client, config, SECTIONS[domain], provision)
+    if already_present:
+        if result['status'] == 'unchanged':
+            result.update(status='already_exists',
+                          message=('Spark' if domain == 'spark' else 'Container')
+                                  + ' configuration is already present in DSS.')
+    else:
+        result['build_configs'] = [item['name'] for item in bundle['buildConfigs']]
+        result['execution_configs'] = [item['name'] for item in bundle['executionConfigs']]
     if host_outcomes:
         result['driver_hosts'] = host_outcomes
         for outcome in host_outcomes:
             log.record('spark_driver_host', **outcome)
+    return result
+
+
+BACKEND_HOST_LINE = re.compile(r'^[ \t]*(?:export[ \t]+)?DKU_BACKEND_EXT_HOST[ \t]*=', re.MULTILINE)
+BACKEND_HOST_LITERAL = re.compile(
+    r"""[ \t]*(?:"[A-Za-z0-9_.:-]*"|'[A-Za-z0-9_.:-]*'|[A-Za-z0-9_.:-]*)[ \t]*(#.*)?"""
+)
+
+
+def configure_spark(client, config, bundle, log):
+    _, host = network_snapshot(config.command_timeout)
+    if host is None:
+        raise ConfigureError('Cannot determine a unique private IPv4 address for Spark and env-site.sh.')
+    path = config.data_dir / 'bin' / 'env-site.sh'
+    regular_file(path)
+    try:
+        before = path.read_text()
+    except (OSError, UnicodeError):
+        raise ConfigureError('Cannot read DSS env-site.sh.') from None
+    matches = list(BACKEND_HOST_LINE.finditer(before))
+    assignment = 'export DKU_BACKEND_EXT_HOST=' + host
+    if not matches:
+        separator = '\n' if before and not before.endswith('\n') else ''
+        desired = before + separator + assignment + '\n'
+    else:
+        match = matches[0]
+        end = before.find('\n', match.end())
+        if end == -1:
+            end = len(before)
+        literal = BACKEND_HOST_LITERAL.fullmatch(before[match.end():end])
+        if len(matches) != 1 or literal is None:
+            raise ConfigureError('env-site.sh must contain at most one simple DKU_BACKEND_EXT_HOST assignment.')
+        value_end = literal.start(1) if literal[1] else len(literal[0])
+        value = literal[0][:value_end].strip().strip("\"'")
+        exported = match[0].lstrip().startswith('export')
+        if exported and value == host:
+            desired = before
+        else:
+            comment = ' ' + literal[1] if literal[1] else ''
+            desired = before[:match.start()] + assignment + comment + before[end:]
+
+    result = configure_runtime(client, config, 'spark', bundle, log, driver_host=host)
+    try:
+        changed = write_atomic(path, desired, expected=before)
+    except (ConfigureError, OSError, UnicodeError):
+        raise ConfigureError('Spark API configuration completed, but env-site.sh could not be confirmed. '
+                             'Inspect env-site.sh and rerun --configure-spark to finish the refresh.') from None
+    result['env_site'] = 'updated' if changed else 'unchanged'
+    if changed and result['status'] == 'already_exists':
+        result.pop('message', None)
+        result['status'] = 'configured'
     return result

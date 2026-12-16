@@ -48,9 +48,9 @@ NOTES = {
     'messaging-channels': 'Choose the channel(s) you need. Edit channel_id and SMTP/SES/webhook settings; SES needs an AWS access key ID and region/endpoint. --pass encrypts/saves the credential; --get-pass ENV_VARIABLE is also available.',
     'clusters': 'Edit the DSS name, existing AWS EKS cluster name, and region. The EKS plugin must be installed. --add-cluster registers and attempts attachment; it does not provision EKS.',
     'plugins': 'Edit the plugin ID list. Installation may build required plugin code environments.',
-    'docker': 'Review image tags and sources, then choose only the builds you need. Requires Linux/Docker access; CDN builds download/load images. No Docker cleanup is performed.',
-    'containers': 'Replace the dummy ECR registry. Review namespaces, resources, access, and settings.json default selections. The configure command merges ALL local build/execution files; it does not build images.',
-    'spark': 'Replace the dummy ECR registry. Review resources, managed AWS credentials, and settings.json default selections. The configure command merges ALL local files and reconciles supplied driver hosts; it does not launch Spark.',
+    'docker': 'Review image tags and sources, then choose only the builds you need. Requires Linux/Docker access; CDN builds download/load images. Rebuilds remove matching local output tags before building.',
+    'containers': 'Replace the dummy ECR registry. Review namespaces, resources, access, and settings.json default selections. The configure command applies the initial settings only when no build, execution, or selected default configuration exists in DSS.',
+    'spark': 'Replace the dummy ECR registry. Review resources, managed AWS credentials, and settings.json default selections. The configure command applies initial settings or refreshes the driver IP in DSS and env-site.sh.',
     'cgroups': 'Choose cgroups.memory_limit in config.json and complete MUS first. The local template is optional; this creates a private placement override.',
     'mus': 'Use dss_configure.py --setup to review dss_user, service_manager, and mus settings. Existing security settings are preserved by the separate setup commands.'
 }

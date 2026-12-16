@@ -37,7 +37,7 @@ def add_connection(client, body, prepare=None):
     name = body['name']
     # An authentication/network error propagates; it is never treated as absence.
     if name in client.list_connections():
-        raise ConfigureError('Connection already exists; no changes made.')
+        return {'status': 'already_exists', 'connection': name}
     if prepare:
         prepare()
     try:

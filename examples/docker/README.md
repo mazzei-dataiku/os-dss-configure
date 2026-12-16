@@ -52,6 +52,18 @@ python3 dss_configure.py --build-base-image exec-base-python
 
 Repeat only for the image definitions you need.
 
+## Push configured base images
+
+After building the images you need, configure containers and Spark with the intended image build settings and registry. Then run:
+
+```bash
+python3 dss_configure.py --push-base-images
+```
+
+The preflight requires at least one complete Kubernetes container or managed Spark-on-Kubernetes execution config in DSS. The execution config must reference a Docker image build config with a registry destination, and its stock DSS base-image tag for the current install ID and version must exist in Docker. Build `exec-base-python` for containers or `spark-base` for Spark when those tags are missing. A custom image or a registry-only tag does not satisfy this local check.
+
+DSS selects the Kubernetes container-execution and Spark-on-Kubernetes base images from its current configuration. The command takes no Docker definition selector. It calls `push_base_images()` once and waits for the DSS future, releases the temporary API key, and then reports completion. If the push fails or waiting is interrupted, check the DSS operation before retrying since a submitted operation may still be running. See the [Dataiku client API](https://developer.dataiku.com/latest/api-reference/python/client.html#dataikuapi.DSSClient.push_base_images).
+
 ## Behavior
 
 - `source: build` invokes DSS `dssadmin build-base-image --mode build`.
@@ -59,7 +71,9 @@ Repeat only for the image definitions you need.
 - Supported CDN archive variants already include R; use build mode for a truly no-R image.
 - The helper validates DSS build flags, Docker server access, image architecture, tag collisions, and the final image tag.
 - CDN downloads use HTTPS, atomic cache publication, archive metadata checks, and private caching.
-- The command does not create API keys, stop or start DSS, select the image in DSS settings, or run Docker cleanup.
+- Before a rebuild, the command removes the exact local output tag and matching local private ECR aliases. Alias matching requires the same repository path and version tag after removing the ECR registry hostname. For an ECR-qualified output, it checks the exact tag and its unqualified counterpart.
+- Cleanup preserves tags targeted by other definitions and tags loaded as CDN build inputs. It removes by tag without force or pruning. If Docker rejects a removal, the build stops. If a build fails after cleanup, removed tags are not restored.
+- Cleanup acts on the Docker engine only. Remote registry images, containers, and unrelated tags are left in place.
 
 ## Requirements and Cautions
 

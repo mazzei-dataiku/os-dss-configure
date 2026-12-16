@@ -1,0 +1,8 @@
+{
+  "name": "example-filesystem",
+  "type": "Filesystem",
+  "params": {
+    "root": "/path/to/example-dss-data"
+  },
+  "description": "Example filesystem connection"
+}

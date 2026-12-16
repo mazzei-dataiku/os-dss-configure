@@ -12,12 +12,12 @@
     "properties": [],
     "dkuProperties": [],
     "authType": "PASSWORD",
-    "host": "om43152.us-east-1.snowflakecomputing.com",
-    "db": "FEDEMO",
-    "warehouse": "FEDEMO",
-    "role": "FEDEMO",
+    "host": "example-account.snowflakecomputing.com",
+    "db": "EXAMPLE_DB",
+    "warehouse": "EXAMPLE_WH",
+    "role": "EXAMPLE_ROLE",
     "defaultSchema": "PUBLIC",
-    "user": "FEDEMO",
+    "user": "EXAMPLE_USER",
     "password": ""
   }
 }

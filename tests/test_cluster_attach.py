@@ -24,6 +24,7 @@ class AttachTests(unittest.TestCase):
         self.request = self.client._session.request
         self.cluster = MagicMock(spec=['get_settings', 'get_status', 'start', 'stop', 'delete'])
         self.client.get_cluster.return_value = self.cluster
+        self.client.list_clusters.return_value = [{'id': 'registered-id'}]
         self.settings = {'type': EKS_ATTACH_TYPE, 'architecture': 'KUBERNETES',
                          'params': {'config': {'clusterId': 'gui-corrected-name'}}}
         self.cluster.get_settings.return_value.get_raw.return_value = self.settings
@@ -66,10 +67,10 @@ class AttachTests(unittest.TestCase):
         for settings in ({'type': 'pycluster_eks-clusters_create-eks-cluster', 'architecture': 'KUBERNETES'},
                          {'type': EKS_ATTACH_TYPE, 'architecture': 'HADOOP'}):
             with self.subTest(settings=settings):
+                self.set_states('NONE')
                 self.cluster.get_settings.return_value.get_raw.return_value = settings
                 self.assertEqual(self.attempt()['warning']['code'], 'unsupported_cluster_type')
                 self.cluster.start.assert_not_called()
-                self.cluster.get_status.assert_not_called()
 
     def test_failed_aws_lookup_logs_fixed_reason_without_provider_body(self):
         self.cluster.start.side_effect = RuntimeError('ResourceNotFoundException: cluster does not exist; password=secret-value token=dkuaps-private-value')
@@ -174,7 +175,7 @@ class AttachTests(unittest.TestCase):
         self.assertEqual(cli.call_args.args[1], ['api-key-delete', 'temporary-id'])
         load.assert_not_called()
         self.assertEqual(json.loads(output.getvalue())['warning']['code'], 'aws_credentials_missing')
-        self.assertIn('WARNING:', stderr.getvalue())
+        self.assertIn('ERROR:', stderr.getvalue())
         self.assertNotIn('private error body', output.getvalue() + stderr.getvalue() + repr(self.log.record.call_args_list))
 
     def test_cli_attach_definition_resolves_registered_cluster_id(self):
@@ -192,6 +193,29 @@ class AttachTests(unittest.TestCase):
         load.assert_called_once()
         self.client.get_cluster.assert_called_once_with('registered-id')
         self.assertEqual(json.loads(output.getvalue())['cluster_id'], 'registered-id')
+
+    def test_cli_missing_cluster_prints_registration_command(self):
+        self.client.list_clusters.return_value = []
+
+        @contextmanager
+        def fake_client(*unused):
+            yield self.client
+
+        for selector, definition, expected in (
+            ('nested/demo.json', {'name': 'Demo EKS'}, 'nested/demo.json'),
+            ('missing-id', None, 'my-eks'),
+        ):
+            with self.subTest(selector=selector):
+                args = dss_configure.build_parser().parse_args(['--attach-cluster', selector])
+                stderr = io.StringIO()
+                with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.cluster_path') as path, patch('dss_configure.cli.load_cluster', return_value=definition), patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temporary-id","key":"fake-key"}]', '']), redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                    path.return_value.exists.return_value = definition is not None
+                    path.return_value.is_symlink.return_value = False
+                    self.assertEqual(dss_configure.run(args, self.log), 1)
+                self.assertIn('Cluster does not exist in DSS.', stderr.getvalue())
+                self.assertIn('python3 dss_configure.py --add-cluster ' + expected, stderr.getvalue())
+        self.client.get_cluster.assert_not_called()
+        self.cluster.start.assert_not_called()
 
     def test_definition_lookup_requires_one_registered_match(self):
         body = {'name': 'Demo EKS'}

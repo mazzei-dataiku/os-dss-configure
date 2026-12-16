@@ -1,0 +1,14 @@
+{
+  "name": "example-redshift",
+  "type": "Redshift",
+  "params": {
+    "host": "redshift.example.com",
+    "port": 5439,
+    "db": "example_db",
+    "user": "example_user",
+    "useURL": false,
+    "properties": [],
+    "redshiftAuthenticationMode": "USER_PASSWORD"
+  },
+  "description": "Example redshift connection"
+}

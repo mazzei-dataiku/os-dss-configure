@@ -134,6 +134,8 @@ class DockerOptionsIntegrationTests(unittest.TestCase):
             return self.help
         if args[:2] == ['docker', 'version']:
             return json.dumps({'Os': 'linux', 'Arch': 'amd64'})
+        if args[:3] == ['docker', 'image', 'ls']:
+            return ''
         return json.dumps({'Id': 'sha256:' + 'a' * 64, 'Os': 'linux', 'Architecture': 'amd64', 'RepoTags': ['exec:slim']})
 
     def build(self):

@@ -115,10 +115,12 @@ def backup_file(path):
     return backup
 
 
-def write_atomic(path, text, backup=True):
+def write_atomic(path, text, backup=True, *, expected=None):
     path = Path(path)
     info = regular_file(path)
     before = path.read_text()
+    if expected is not None and before != expected:
+        raise ConfigureError('Configuration changed concurrently; no replacement made.')
     if before == text:
         return False
     if backup:

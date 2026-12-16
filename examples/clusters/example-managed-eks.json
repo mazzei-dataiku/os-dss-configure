@@ -1,0 +1,45 @@
+{
+  "name": "example-managed-eks",
+  "type": "pycluster_eks-clusters_create-eks-cluster",
+  "architecture": "KUBERNETES",
+  "params": {
+    "config": {
+      "connectionInfo": {
+        "mode": "INLINE",
+        "inlinedConfig": {},
+        "inlinedPluginConfig": {}
+      },
+      "networkingSettings": {
+        "mode": "INLINE",
+        "inlinedConfig": {
+          "privateNetworking": true,
+          "privateSubnets": [
+            "subnet-0123456789abcdef0",
+            "subnet-0123456789abcdef1"
+          ],
+          "securityGroups": [
+            "sg-0123456789abcdef0"
+          ]
+        },
+        "inlinedPluginConfig": {}
+      },
+      "nodePool": {
+        "mode": "INLINE",
+        "inlinedConfig": {
+          "machineType": "m5.large",
+          "numNodes": 2,
+          "numNodesAutoscaling": false,
+          "nodeGroupId": "example-workers",
+          "diskType": "gp3",
+          "diskSizeGb": 80,
+          "useSpotInstances": false,
+          "enableGPU": false
+        },
+        "inlinedPluginConfig": {}
+      },
+      "installMetricsServer": true,
+      "nodePools": [],
+      "advanced": false
+    }
+  }
+}

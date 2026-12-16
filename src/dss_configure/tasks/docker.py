@@ -1,4 +1,4 @@
-"""Build one named DSS base image locally; never prune, remove, push, or use API keys."""
+"""Build one named DSS base image and replace matching Docker output tags."""
 from contextlib import contextmanager
 import fcntl
 import json
@@ -76,6 +76,7 @@ def installation(config, runtime):
 
 def prevent_tag_collision(selector, root, tag, version, install_id):
     selected = definition_file(selector, root)
+    other_tags = set()
     for path in [*Path(root).glob('*.json'), *(Path(root) / 'local').glob('*.json')]:
         if path.resolve() == selected:
             continue
@@ -90,6 +91,8 @@ def prevent_tag_collision(selector, root, tag, version, install_id):
                 continue
             if other == tag:
                 raise ConfigureError('Another Docker definition targets the same expanded tag. Give each image variant a distinct tag before building.')
+            other_tags.add(other)
+    return other_tags
 
 
 def json_output(output, stage):
@@ -104,6 +107,50 @@ def json_output(output, stage):
     raise ConfigureError('Cannot parse Docker JSON output during ' + stage + '; no unverified success was reported.')
 
 
+ECR_PREFIX = re.compile(r'^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?/')
+
+
+def local_image_tags(runner, config, filters):
+    output = runner.run(['docker', 'image', 'ls', *filters, '--format', '{{json .}}'],
+                        config.command_timeout, 'Docker output tag discovery')
+    tags = set()
+    for line in output.splitlines():
+        try:
+            row = json.loads(line)
+            tags.add(row['Repository'] + ':' + row['Tag'])
+        except (ValueError, KeyError, TypeError):
+            raise ConfigureError('Cannot read the Docker tag inventory.') from None
+    return tags
+
+
+def remove_output_tags(runner, config, tag, protected, log):
+    prefix = ECR_PREFIX.match(tag)
+    relative = tag[prefix.end():] if prefix else tag
+    first_component, _, remainder = relative.partition('/')
+    unqualified = not remainder or ('.' not in first_component and ':' not in first_component and first_component != 'localhost')
+    filters = ['--filter', 'reference=' + tag]
+    if prefix:
+        filters += ['--filter', 'reference=' + relative]
+    elif unqualified:
+        filters += ['--filter', 'reference=*.dkr.ecr.*.amazonaws.com/' + relative,
+                    '--filter', 'reference=*.dkr.ecr.*.amazonaws.com.cn/' + relative]
+    matches = set()
+    for candidate in local_image_tags(runner, config, filters):
+        if candidate in protected:
+            continue
+        alias = candidate == relative if prefix else (
+            unqualified and ECR_PREFIX.sub('', candidate, count=1) == relative)
+        if candidate == tag or alias:
+            matches.add(candidate)
+    removed = []
+    for candidate in sorted(matches, key=lambda item: (item == tag, item)):
+        runner.run(['docker', 'image', 'rm', '--no-prune', '--', candidate],
+                   config.command_timeout, 'Docker output tag removal')
+        removed.append(candidate)
+        log.record('docker_output_tag_removed', tag=candidate)
+    return removed
+
+
 def image_info(runner, config, tag, architecture):
     image_format = '{"Id":{{json .Id}},"Os":{{json .Os}},"Architecture":{{json .Architecture}},"RepoTags":{{json .RepoTags}}}'
     data = json_output(runner.run(['docker', 'image', 'inspect', '--format', image_format, tag],
@@ -115,6 +162,52 @@ def image_info(runner, config, tag, architecture):
     if tag not in data.get('RepoTags', []):
         raise ConfigureError('Docker did not confirm the requested output tag.')
     return data['Id']
+
+
+def has_push_configuration(section, image_type):
+    if not isinstance(section, dict):
+        return False
+    docker_builds = {
+        build.get('name') for build in section.get('buildConfigs', [])
+        if build.get('baseImageType') == image_type
+        and build.get('imageBuilderType') == 'DOCKER'
+        and any(
+            isinstance(destination.get('repositoryURL'), str)
+            and destination['repositoryURL'].strip()
+            and not destination['repositoryURL'].strip().startswith('000000000000.dkr.ecr.')
+            for destination in build.get('dockerBuilderConfig', {}).get('pushConfigs', [])
+        )
+    }
+    for execution in section.get('executionConfigs', []):
+        if not execution.get('imageBuildConfig') or execution['imageBuildConfig'] not in docker_builds:
+            continue
+        if image_type == 'EXEC' and execution.get('type') == 'KUBERNETES':
+            return True
+        if (image_type == 'SPARK' and section.get('sparkEnabled') is True
+                and execution.get('kubernetesSettings', {}).get('managedKubernetes') is True):
+            return True
+    return False
+
+
+def check_push_prerequisites(client, config, runtime, log, runner=None):
+    settings = client.get_general_settings().get_raw()
+    domains = [('containers', 'containerSettings', 'EXEC', 'exec'),
+               ('spark', 'sparkSettings', 'SPARK', 'spark')]
+    configured = [(domain, kind) for domain, section, image_type, kind in domains
+                  if has_push_configuration(settings.get(section), image_type)]
+    if not configured:
+        raise ConfigureError('Configure at least one Kubernetes container or Spark execution config '
+                             'with a Docker image build config and a registry destination before pushing base images.')
+
+    version, install_id = installation(config, runtime)
+    expected = {domain: f'dku-{kind}-base-{install_id.lower()}:dss-{version}' for domain, kind in configured}
+    filters = [argument for tag in expected.values() for argument in ('--filter', 'reference=' + tag)]
+    local_tags = local_image_tags(runner or CommandRunner(config, log), config, filters)
+    ready = [domain for domain, tag in expected.items() if tag in local_tags]
+    if not ready:
+        raise ConfigureError('Required local Docker base image not found. Build at least one configured '
+                             'base image first. Expected tag(s): ' + ', '.join(expected.values()))
+    log.record('base_image_push_prerequisites_met', ready=ready)
 
 
 def validate_account(config):
@@ -133,7 +226,7 @@ def build_base_image(config, selector, body, root, runtime, log, runner=None, fe
     validate_input_files(option_groups)
     version, install_id = installation(config, runtime)
     tag = expand_tag(body['tag'], version, install_id)
-    prevent_tag_collision(selector, root, tag, version, install_id)
+    protected_tags = prevent_tag_collision(selector, root, tag, version, install_id)
     dssadmin = str(config.data_dir / 'bin/dssadmin')
     runner = runner or CommandRunner(config, log)
     r_flag = '--with-r' if body['with_r'] else '--without-r'
@@ -166,14 +259,17 @@ def build_base_image(config, selector, body, root, runtime, log, runner=None, fe
                                                 architecture, log, fetch, config.ca_bundle, values['download_timeout'])
                 if tag in metadata['tags']:
                     raise ConfigureError('Output image tag conflicts with a CDN base tag; choose a distinct output tag.')
+                protected_tags.update(metadata['tags'])
                 runner.run(['docker', 'load', '-i', str(path)], values['build_timeout'], 'CDN image load')
                 for base_tag in metadata['tags']:
                     image_info(runner, config, base_tag, architecture)
                 archive_result = {'path': str(path), 'sha256': metadata['sha256']}
+        removed_tags = remove_output_tags(runner, config, tag, protected_tags, log)
         runner.run(command, values['build_timeout'], 'DSS base image build')
         image_id = image_info(runner, config, tag, architecture)
         result = {'status': 'built', 'definition': selector, 'type': body['type'], 'source': values['source'],
-                  'with_r': body['with_r'], 'tag': tag, 'image_id': image_id, 'architecture': architecture, 'dss_version': version}
+                  'with_r': body['with_r'], 'tag': tag, 'image_id': image_id, 'architecture': architecture, 'dss_version': version,
+                  'removed_local_tags': removed_tags}
         if 'with_cuda' in body:
             result['with_cuda'] = body['with_cuda']
         if 'cuda_version' in body:

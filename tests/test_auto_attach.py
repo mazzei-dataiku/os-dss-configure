@@ -70,12 +70,13 @@ class AutoAttachTests(unittest.TestCase):
         self.assertFalse(result['start_attach_performed'])
         self.cluster.start.assert_not_called()
 
-    def test_no_attach_if_existing_definition_refused(self):
+    def test_no_attach_if_existing_definition_found(self):
         self.client.list_clusters.return_value = [{'id': 'existing', 'name': self.body['name']}]
-        with self.assertRaises(ConfigureError):
-            register_and_attach(self.client, self.body, self.log)
+        result = register_and_attach(self.client, self.body, self.log)
+        self.assertEqual(result['status'], 'already_exists')
+        self.assertEqual(result['state'], 'NONE')
         self.client.create_cluster.assert_not_called()
-        self.client.get_cluster.assert_not_called()
+        self.client.get_cluster.assert_called_once_with('existing')
         self.cluster.start.assert_not_called()
 
     def test_no_attach_if_registration_readback_fails(self):

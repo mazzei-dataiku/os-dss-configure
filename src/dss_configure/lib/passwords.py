@@ -20,17 +20,7 @@ def environment_password(name):
     return value
 
 
-def prompt_encrypt_save(config, path, body, password=None, *, section='params', field='password', identity_fields=('name',)):
-    path = Path(path)
-    try:
-        before = path.read_bytes()
-        original = json.loads(before)
-        if (not isinstance(original, dict) or not isinstance(original.get(section), dict)
-                or any(original.get(key) != body[key] for key in identity_fields)
-                or original.get(section) != body[section]):
-            raise ConfigureError('Definition JSON changed during this run; no password saved.')
-    except (OSError, ValueError):
-        raise ConfigureError('Cannot read the selected definition JSON; no password saved.') from None
+def prompt_encrypt_password(config, password=None):
     if password is None:
         try:
             with warnings.catch_warnings():
@@ -53,7 +43,21 @@ def prompt_encrypt_save(config, path, body, password=None, *, section='params', 
     values = [line.strip() for line in result.stdout.splitlines() if re.fullmatch(r'e:AES:[^\s]+', line.strip())]
     if len(values) != 1:
         raise ConfigureError('DSS did not return one encrypted password; output suppressed. No JSON saved or DSS object created.')
-    encrypted = values[0]
+    return values[0]
+
+
+def prompt_encrypt_save(config, path, body, password=None, *, section='params', field='password', identity_fields=('name',)):
+    path = Path(path)
+    try:
+        before = path.read_bytes()
+        original = json.loads(before)
+        if (not isinstance(original, dict) or not isinstance(original.get(section), dict)
+                or any(original.get(key) != body[key] for key in identity_fields)
+                or original.get(section) != body[section]):
+            raise ConfigureError('Definition JSON changed during this run; no password saved.')
+    except (OSError, ValueError):
+        raise ConfigureError('Cannot read the selected definition JSON; no password saved.') from None
+    encrypted = prompt_encrypt_password(config, password)
     original[section][field] = encrypted
     temporary = None
     try:

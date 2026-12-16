@@ -57,7 +57,7 @@ class SparkCredentialTests(unittest.TestCase):
         self.assertFalse(credentials['aws']['provideGlueClientCredential'])
         self.assertEqual(result['executionConfigs'][-1], current['executionConfigs'][-1])
 
-    def test_disabling_and_connection_lists_round_trip_through_api(self):
+    def test_initial_credentials_are_preserved_on_rerun(self):
         client = FakeClient()
         config = Config(self.root)
         log = MagicMock()
@@ -66,11 +66,11 @@ class SparkCredentialTests(unittest.TestCase):
         stored = client.raw['sparkSettings']['executionConfigs'][0]['cloudCredentialsSettings']
         self.assertEqual(stored,self.credentials)
         self.bundle['executionConfigs'][0]['cloudCredentialsSettings'] = {'enabled':False,'aws':{'mode':'NONE','connections':[]}}
-        configure_runtime(client,config,'spark',self.bundle,log)
+        result = configure_runtime(client,config,'spark',self.bundle,log)
+        self.assertEqual(result['status'], 'already_exists')
         stored = client.raw['sparkSettings']['executionConfigs'][0]['cloudCredentialsSettings']
-        self.assertFalse(stored['enabled'])
-        self.assertEqual(stored['aws']['mode'],'NONE')
-        self.assertTrue(stored['aws']['provideGlueClientCredential'])
+        self.assertEqual(stored, self.credentials)
+        self.assertEqual(client.saves, 1)
         self.assertNotIn('ANY_MATCH',repr(log.record.call_args_list))
 
     def test_explicit_connection_selection_replaces_prior_list(self):
@@ -79,12 +79,12 @@ class SparkCredentialTests(unittest.TestCase):
         result=merge_runtime(current,self.bundle,'spark')
         self.assertEqual(result['executionConfigs'][0]['cloudCredentialsSettings']['aws']['connections'],[])
 
-    def test_final_merged_credentials_validate_before_save(self):
+    def test_existing_credentials_are_not_revalidated_on_rerun(self):
         current = merge_runtime({},self.bundle,'spark')
         current['executionConfigs'][0]['cloudCredentialsSettings']['aws']['connections']='invalid-credential-value'
         self.bundle['executionConfigs'][0]['cloudCredentialsSettings']={'enabled':True}
         client=FakeClient({'sparkSettings':current})
-        with self.assertRaises(ConfigureError) as error:
-            configure_runtime(client,Config(self.root),'spark',self.bundle,MagicMock())
-        self.assertNotIn('invalid-credential-value',str(error.exception))
+        result = configure_runtime(client,Config(self.root),'spark',self.bundle,MagicMock())
+        self.assertEqual(result['status'], 'already_exists')
+        self.assertEqual(client.raw['sparkSettings'], current)
         self.assertEqual(client.saves,0)

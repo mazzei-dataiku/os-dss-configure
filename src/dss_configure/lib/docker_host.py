@@ -56,10 +56,12 @@ class CommandRunner:
                         pass
                 if isinstance(error, KeyboardInterrupt):
                     raise
-                raise ConfigureError('Command timed out during ' + stage + '. The local build client was stopped; Docker daemon work may still continue. Inspect Docker before retrying. No cleanup was run.') from None
+                raise ConfigureError('Command timed out during ' + stage + '. The local build client was stopped; Docker daemon work may still continue. Inspect Docker before retrying.') from None
             except OSError as error:
                 raise ConfigureError('Cannot execute ' + args[0] + ' (OS errno ' + str(error.errno) + '). Check the command and service-account permissions.') from None
             size = output.tell()
+            if code == 0 and stage == 'Docker output tag discovery' and size > 65536:
+                raise ConfigureError('Docker tag inventory exceeded the output limit. No output tags were removed.')
             output.seek(max(0, size - 65536))
             tail = output.read().decode('utf-8', errors='replace')
         self.log.record('docker_command_result', stage=stage, exit_status=code)

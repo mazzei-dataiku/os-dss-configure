@@ -1,0 +1,9 @@
+{
+  "name": "example-mongodb",
+  "type": "MongoDB",
+  "params": {
+    "useURI": true,
+    "uri": "mongodb://mongo.example.com:27017/"
+  },
+  "description": "Example mongodb connection"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "example-sql-server",
+  "type": "SQLServer",
+  "params": {
+    "host": "sqlserver.example.com",
+    "port": 1433,
+    "db": "example_db",
+    "user": "example_user",
+    "useURL": false,
+    "properties": []
+  },
+  "description": "Example sql-server connection"
+}

@@ -1,6 +1,6 @@
 # Container Configuration
 
-Use this guide to merge DSS container image build configurations, execution configurations, and shared container settings from local JSON files.
+Use this guide to provision initial DSS container image builds, execution configurations, and shared settings from local JSON files.
 
 ## Prepare Files
 
@@ -50,12 +50,9 @@ python3 dss_configure.py --configure-containers
 
 ## Behavior
 
-- The command reads every local file under `definitions/containers/`.
-- Build and execution configurations merge by `name`.
-- Keyed lists such as properties, limits, requests, labels, and environment variables merge by key.
-- Explicit values update matching DSS entries; omitted fields are preserved.
-- There is no deletion operation.
-- Identical reruns do not save again.
+- The command validates the local definitions, then checks DSS for any image build, execution configuration, or selected default execution configuration.
+- When one is present, it returns `already_exists` and exits successfully without saving container settings or adding missing definitions. Make subsequent changes in the DSS GUI.
+- When none are present, it applies the initial definitions and saves a private backup of the previous settings.
 - The command does not build images, push images, attach clusters, or run workloads.
 
 ## Validation Notes

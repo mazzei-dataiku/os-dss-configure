@@ -36,18 +36,45 @@ def load_cluster(selector, root):
     return body
 
 
+class ClusterNotFound(ConfigureError):
+    """The requested cluster is absent from the DSS registry."""
+
+
+def find_cluster(client, selector, *, id_only=False):
+    existing = client.list_clusters()
+    if not isinstance(existing, list) or any(not isinstance(item, dict) or not (item.get('id') or item.get('name')) for item in existing):
+        raise ConfigureError('DSS returned an unexpected cluster list.')
+    matches = [item for item in existing if selector == item.get('id')
+               or (not id_only and selector == item.get('name'))]
+    if len(matches) > 1:
+        raise ConfigureError('More than one registered DSS cluster matches; use the exact DSS cluster ID.')
+    return matches[0] if matches else None
+
+
+def registered_cluster_id(item):
+    cluster_id = item.get('id') or item.get('name')
+    if not isinstance(cluster_id, str) or not cluster_id:
+        raise ConfigureError('The matching DSS cluster has no usable ID.')
+    return cluster_id
+
+
 def add_cluster(client, body):
     # List calls must succeed; permission/network errors are never absence.
+    existing = find_cluster(client, body['name'])
+    if existing is not None:
+        cluster_id = registered_cluster_id(existing)
+        state = client.get_cluster(cluster_id).get_status().get_raw().get('state') or 'UNKNOWN'
+        state_label = 'STOPPED' if state == 'NONE' else state
+        return {'status': 'already_exists', 'cluster_id': cluster_id,
+                'name': existing.get('name') or body['name'],
+                'state': state, 'message': f'Cluster already exists. Current state is {state_label}.',
+                'start_attach_performed': False}
+
     plugins = client.list_plugins()
     if not isinstance(plugins, list) or any(not isinstance(p, dict) or not isinstance(p.get('id'), str) for p in plugins):
         raise ConfigureError('DSS returned an unexpected plugin list; no cluster registered.')
     if not any(p['id'] == 'eks-clusters' for p in plugins):
         raise ConfigureError('The eks-clusters plugin must already be installed. No installation was attempted.')
-    existing = client.list_clusters()
-    if not isinstance(existing, list) or any(not isinstance(item, dict) or not (item.get('id') or item.get('name')) for item in existing):
-        raise ConfigureError('DSS returned an unexpected cluster list; no cluster registered.')
-    if any(body['name'] in (item.get('name'), item.get('id')) for item in existing):
-        raise ConfigureError('A DSS cluster with this name or ID already exists; no changes made.')
     try:
         cluster = client.create_cluster(cluster_name=body['name'], cluster_type=body['type'],
                                         params=deepcopy(body['params']), cluster_architecture=body['architecture'])
@@ -68,18 +95,14 @@ def add_cluster(client, body):
 
 
 def cluster_id_from_definition(client, body):
-    existing = client.list_clusters()
-    if not isinstance(existing, list) or any(not isinstance(item, dict) or not (item.get('id') or item.get('name')) for item in existing):
-        raise ConfigureError('DSS returned an unexpected cluster list; no attachment attempted.')
-    matches = [item for item in existing if body['name'] in (item.get('name'), item.get('id'))]
-    if not matches:
-        raise ConfigureError('No registered DSS cluster matches the selected definition name; no attachment attempted.')
-    if len(matches) > 1:
-        raise ConfigureError('More than one registered DSS cluster matches the selected definition name; use the exact DSS cluster ID.')
-    cluster_id = matches[0].get('id') or matches[0].get('name')
-    if not isinstance(cluster_id, str) or not cluster_id:
-        raise ConfigureError('The matching DSS cluster has no usable ID; no attachment attempted.')
-    return cluster_id
+    return resolve_cluster_id(client, body['name'])
+
+
+def resolve_cluster_id(client, selector, *, id_only=False):
+    item = find_cluster(client, selector, id_only=id_only)
+    if item is None:
+        raise ClusterNotFound('Cluster does not exist in DSS.')
+    return registered_cluster_id(item)
 
 
 def attach_cluster(client, cluster_id, log, timeout=60):
@@ -102,16 +125,16 @@ def attach_cluster(client, cluster_id, log, timeout=60):
     try:
         with bounded_requests(client, timeout):
             cluster = client.get_cluster(cluster_id)
-            settings = cluster.get_settings().get_raw()
-            if settings.get('type') != EKS_ATTACH_TYPE or settings.get('architecture') != 'KUBERNETES':
-                return warning('attach_not_attempted', 'unsupported_cluster_type',
-                               'Start/Attach is restricted to existing-EKS attachment definitions with KUBERNETES architecture; no operation was sent.')
             state = cluster.get_status().get_raw().get('state')
             log.record('cluster_attach_preflight', cluster_id=cluster_id,
                        state=state if state in ('NONE', 'STARTING', 'RUNNING', 'STOPPING') else 'UNRECOGNIZED')
             if state == 'RUNNING':
                 return {'status': 'already_running', 'cluster_id': cluster_id,
                         'start_attach_performed': False, 'state': state}
+            settings = cluster.get_settings().get_raw()
+            if settings.get('type') != EKS_ATTACH_TYPE or settings.get('architecture') != 'KUBERNETES':
+                return warning('attach_not_attempted', 'unsupported_cluster_type',
+                               'Start/Attach is restricted to existing-EKS attachment definitions with KUBERNETES architecture; no operation was sent.')
             if state != 'NONE':
                 return warning('attach_not_attempted', 'cluster_state_not_ready',
                                'The cluster is transitioning or has an unrecognized state. Inspect DSS before trying Start/Attach; no operation was sent.')
@@ -147,6 +170,9 @@ def attach_cluster(client, cluster_id, log, timeout=60):
 def register_and_attach(client, body, log, timeout=60):
     """Successful registration survives attachment warnings and GUI corrections."""
     result = add_cluster(client, body)
+    if result['status'] == 'already_exists':
+        log.record('cluster_already_exists', **result)
+        return result
     log.record('cluster_registered', **result)
     try:
         attachment = attach_cluster(client, result['cluster_id'], log, timeout=timeout)

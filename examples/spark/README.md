@@ -49,22 +49,16 @@ python3 dss_configure.py --configure-spark
 
 ## Behavior
 
-- The command reads every local file under `definitions/spark/`.
-- Build and execution configurations merge by `name`.
-- Spark `conf` and other keyed lists merge by key.
-- Explicit values update matching DSS entries; omitted fields are preserved.
-- There is no deletion operation.
-- Identical reruns do not save again.
+- The command validates the local definitions under `definitions/spark/`.
+- When DSS has no Spark image build, execution configuration, or selected default execution configuration, it applies the initial definitions.
+- If Spark configuration already exists, the command refreshes only existing driver host properties. It reports `already_exists` when no host value needs changing.
 - The command does not install Spark, build images, attach clusters, select a default cluster, or launch Spark jobs.
 
 ## Driver Host Handling
 
-Only `spark.driver.host` and `spark.dku.driver.host` entries explicitly present in local execution definitions are reconciled.
+The command detects one private IPv4 address on the DSS node. It uses that address for the existing \`spark.driver.host\` and \`spark.dku.driver.host\` properties and for \`export DKU_BACKEND_EXT_HOST=...\` in \`<data_dir>/bin/env-site.sh\`. On the first run it reconciles the driver properties supplied in the local definitions. Executor settings are outside this refresh.
 
-- Valid local IPv4 addresses or DNS names resolving to local IPv4 addresses are preserved.
-- Empty, loopback, unresolved, nonlocal, or `__LOCAL_PRIVATE_IP__` values are replaced with this host's detected private IPv4 address.
-- If the private address is ambiguous or unavailable, the command stops without saving.
-- Corrections are saved in DSS through the API and are not written back to local JSON.
+The \`data_dir\` comes from \`config.json\`. The command requires an existing, writable \`env-site.sh\`. It replaces a simple assignment or appends the export if missing. Other lines are preserved, and a private backup is made only when the file changes. If the API save succeeds but the file update fails, correct the file issue and rerun the same command. The command leaves DSS services running. Follow your DSS restart procedure separately when the running backend needs to load the new environment.
 
 ## Managed Credentials
 

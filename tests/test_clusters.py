@@ -24,10 +24,10 @@ class ClusterTests(unittest.TestCase):
         self.body = json.loads(EXAMPLE.read_text())
         self.path = self.root / 'demo.json'
         self.path.write_text(json.dumps(self.body))
-        self.client = MagicMock(spec=['list_plugins', 'list_clusters', 'create_cluster'])
+        self.client = MagicMock(spec=['list_plugins', 'list_clusters', 'create_cluster', 'get_cluster'])
         self.client.list_plugins.return_value = [{'id': 'eks-clusters'}]
         self.client.list_clusters.return_value = []
-        self.cluster = MagicMock(spec=['cluster_id', 'get_settings', 'start', 'stop', 'delete'])
+        self.cluster = MagicMock(spec=['cluster_id', 'get_settings', 'get_status', 'start', 'stop', 'delete'])
         self.cluster.cluster_id = 'server-generated-id'
         self.cluster.get_settings.return_value.get_raw.return_value = deepcopy(self.body)
         self.client.create_cluster.return_value = self.cluster
@@ -43,12 +43,17 @@ class ClusterTests(unittest.TestCase):
         for method in (self.cluster.start, self.cluster.stop, self.cluster.delete):
             method.assert_not_called()
 
-    def test_existing_name_or_identifier_refused_before_create(self):
+    def test_existing_name_or_identifier_reports_state_before_create(self):
         for item in ({'id': 'different-id', 'name': self.body['name']}, {'id': self.body['name'], 'name': 'different-name'}):
             with self.subTest(item=item):
                 self.client.list_clusters.return_value = [item]
-                with self.assertRaisesRegex(ConfigureError, 'already exists'):
-                    add_cluster(self.client, self.body)
+                self.cluster.get_status.return_value.get_raw.return_value = {'state': 'NONE'}
+                self.client.get_cluster.return_value = self.cluster
+                result = add_cluster(self.client, self.body)
+                self.assertEqual(result['status'], 'already_exists')
+                self.assertEqual(result['cluster_id'], item['id'])
+                self.assertEqual(result['state'], 'NONE')
+                self.cluster.start.assert_not_called()
                 self.client.create_cluster.assert_not_called()
 
     def test_unrelated_existing_cluster_does_not_prevent_registration(self):
@@ -59,7 +64,7 @@ class ClusterTests(unittest.TestCase):
         self.client.list_plugins.return_value = []
         with self.assertRaisesRegex(ConfigureError, 'must already be installed'):
             add_cluster(self.client, self.body)
-        self.client.list_clusters.assert_not_called()
+        self.client.list_clusters.assert_called_once()
         self.client.create_cluster.assert_not_called()
 
     def test_list_failure_is_never_interpreted_as_absence(self):

@@ -1,0 +1,13 @@
+{
+  "name": "example-postgresql",
+  "type": "PostgreSQL",
+  "params": {
+    "host": "postgres.example.com",
+    "port": 5432,
+    "db": "example_db",
+    "user": "example_user",
+    "useURL": false,
+    "properties": []
+  },
+  "description": "Example postgresql connection"
+}

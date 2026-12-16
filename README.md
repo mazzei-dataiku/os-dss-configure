@@ -43,9 +43,10 @@ For deployment automation patterns, see [`docs/AUTOMATION.md`](docs/AUTOMATION.m
 | `python3 dss_configure.py --add-connection NAME` | Create a DSS connection from JSON. | [`examples/connections/README.md`](examples/connections/README.md) |
 | `python3 dss_configure.py --enable messaging-channels` | Copy messaging-channel examples into `definitions/`. | [`examples/messaging_channels/README.md`](examples/messaging_channels/README.md) |
 | `python3 dss_configure.py --add-messaging-channel NAME` | Create a DSS messaging channel from JSON. | [`examples/messaging_channels/README.md`](examples/messaging_channels/README.md) |
-| `python3 dss_configure.py --configure-containers` | Merge container build/execution settings. | [`examples/containers/README.md`](examples/containers/README.md) |
-| `python3 dss_configure.py --configure-spark` | Merge Spark build/execution settings. | [`examples/spark/README.md`](examples/spark/README.md) |
+| `python3 dss_configure.py --configure-containers` | Provision initial container settings. | [`examples/containers/README.md`](examples/containers/README.md) |
+| `python3 dss_configure.py --configure-spark` | Provision Spark settings or refresh the driver IP. | [`examples/spark/README.md`](examples/spark/README.md) |
 | `python3 dss_configure.py --build-base-image NAME` | Build or load a DSS Docker base image. | [`examples/docker/README.md`](examples/docker/README.md) |
+| `python3 dss_configure.py --push-base-images` | Push configured Kubernetes container and Spark base images and wait for completion. | [Docker guide](examples/docker/README.md#push-configured-base-images) |
 | `python3 dss_configure.py --install-plugins` | Ensure plugins and required code envs exist. | [`examples/plugins/README.md`](examples/plugins/README.md) |
 | `python3 dss_configure.py --add-cluster NAME` | Register and attempt to attach an existing EKS cluster. | [`examples/clusters/README.md`](examples/clusters/README.md) |
 | `python3 dss_configure.py --attach-cluster NAME` | Retry Start/Attach for an existing cluster definition. | [`examples/clusters/README.md`](examples/clusters/README.md) |

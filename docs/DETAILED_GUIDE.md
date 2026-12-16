@@ -157,11 +157,11 @@ The filename selects the definition; its `name` field is the actual connection n
 python3 dss_configure.py --add-connection my-snowflake --pass
 ```
 
-After checking API access and confirming that the connection does not exist, `--pass` asks for a hidden password, invokes `${data_dir}/bin/dku encrypt-password`, atomically saves the returned encrypted value into `params.password` in the selected JSON file with `0600` permissions, and creates the connection. Neither plaintext nor ciphertext is printed or logged. Encryption output and command arguments are captured without logging; like the native `dku` command, the plaintext is briefly passed as a process argument to that local utility.
+After confirming that the connection is absent, `--pass` prompts for a hidden password and encrypts it with the local DSS utility. The encrypted password goes into the create request in memory. Neither plaintext nor ciphertext is printed, logged, or written to the definition by this command. The local encryption utility briefly receives plaintext as a process argument.
 
 Without `--pass`, JSON parameter values are passed as supplied. Empty or absent passwords remain empty or absent; plaintext and already encrypted passwords are accepted without prompting, encrypting, or rewriting the file. The tool no longer expands environment-variable references. An empty-password demo creates configuration only; supply usable credentials later in DSS if needed.
 
-Use `--pass` with your local copy, as shown above. It writes to whichever definition you select; keep credentials out of tracked examples. An existing connection is rejected before prompting or changing the file. Encryption or save failure prevents creation; if API creation later fails, the encrypted JSON remains available for inspection and reuse. Only `params.password` is handled by these password options.
+An existing name returns `already_exists` with exit code 0 before credential handling. The command handles only `params.password` through these flags. Remove previously cached passwords from local definitions and supply credentials at runtime for future creates.
 
 ### Receive a password from an exported variable
 
@@ -172,15 +172,15 @@ python3 dss_configure.py --add-connection my-snowflake --get-pass DSS_DEMO_SNOWF
 unset DSS_DEMO_SNOWFLAKE_PASSWORD
 ```
 
-`--get-pass` takes the variable **name**, without `$`. Do not pass `"$DSS_DEMO_SNOWFLAKE_PASSWORD"`, which would expand the actual password into the command line. The exported variable can also be populated by an external provisioning script or secret manager. The tool does not prompt in this mode; a missing or empty variable stops creation and leaves the JSON unchanged. The encrypted value is saved into the selected JSON just as with `--pass`.
+`--get-pass` takes the variable **name**, without `$`. Do not pass `"$DSS_DEMO_SNOWFLAKE_PASSWORD"`, which would expand the actual password into the command line. The exported variable can also be populated by an external provisioning script or secret manager. The tool does not prompt in this mode; a missing or empty variable stops creation and leaves the JSON unchanged. The encrypted value is passed to DSS in memory.
 
 | Mode | Password source | JSON behavior |
 |---|---|---|
 | No password option | Existing JSON value, including empty or absent | File unchanged |
-| `--pass` | Hidden interactive prompt | Save local DSS-encrypted password |
-| `--get-pass VARIABLE_NAME` | Exported environment variable; no prompt | Save local DSS-encrypted password |
+| `--pass` | Hidden interactive prompt | Pass DSS-encrypted password in memory |
+| `--get-pass VARIABLE_NAME` | Exported environment variable; no prompt | Pass DSS-encrypted password in memory |
 
-The two password options are mutually exclusive and require `--add-connection`. Existing connections are never modified or deleted. Variable names may appear in run logs; password values and encryption output do not.
+The two password options are mutually exclusive. For connections, use them with `--add-connection`. Existing connections are never modified or deleted. Variable names may appear in run logs; password values and encryption output do not.
 
 The task lists current connections to verify API access and check the name, calls `client.create_connection(...)` once if absent, and reads back its type. An existing name is an error: no modification or deletion is performed. Permission/network errors are not interpreted as a missing connection. Creation is not automatically retried, and uncertain creation/read-back errors require inspecting DSS first. Successful creation does not test connectivity to Snowflake.
 
@@ -188,17 +188,19 @@ The task lists current connections to verify API access and check the name, call
 
 Copy a single entry from an exported connection definition or `connections.json` into a separate JSON file. Supply `name`, `type`, and `params`; optional create fields are `usableBy`, `allowedGroups`, and `description`. Do not pass the entire name-to-definition mapping. `creationTag` is ignored as generated metadata. Other top-level settings are rejected rather than silently discarded: the public SDK creation method does not accept them, and this initial task intentionally performs no follow-up modifications. Preserve security restrictions; do not strip unsupported restrictions merely to make an export load.
 
-Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` there to replace the password with a locally encrypted value; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/` (Git-ignored), then select them with `--add-connection my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
+Encrypted passwords are specific to the DSS instance that encrypted them. For another instance, use `--pass` to encrypt the supplied password for that instance; do not assume ciphertext from another node is portable. Put private instance-specific definitions under `definitions/connections/` (Git-ignored), then select them with `--add-connection my-connection`. Never commit credentials or a complete private `connections.json` file. JSON bodies and credential values are not logged; successful output contains only the connection name, type, and status.
 
 ## Configure container and Spark execution
 
 `--configure-containers` loads `definitions/containers/`; `--configure-spark` loads `definitions/spark/`. Each domain has an optional `settings.json` for shared/default settings, `build-configs/` with one named image build object per JSON file, and `execution-configs/` with one named execution object per JSON file.
 
-The commands merge the specified objects/fields into `containerSettings` or `sparkSettings` through the DSS API, preserving unrelated configurations. Existing names can be updated; matching property keys are merged and no deletion operation is provided. Each change uses a private section backup, a concurrent-change check, and read-back verification. Identical reruns return `unchanged`. These commands save configuration; image building and workload tests are separate.
+`--configure-containers` provisions initial settings only when DSS has no image build, execution configuration, or selected default execution configuration. When any is present it returns `already_exists` and skips the entire apply. Make later container changes in the DSS GUI.
+
+`--configure-spark` applies the initial settings when no Spark image build, execution configuration, or selected default execution configuration exists. On reruns, it refreshes only existing Spark driver host properties in DSS and returns `already_exists` when no refresh is needed. Both commands back up the section before saving changes, check for concurrent changes, and verify the saved settings. Image building and workload tests are separate.
 
 The [container examples](examples/containers/README.md) provide `default-image-build` with dummy ECR settings plus `k8s-nongpu` and `k8s-gpu`. The [Spark examples](examples/spark/README.md) provide a separate `default-image-build` and `k8s-spark`. Both use per-user namespaces. The Spark baseline enables managed AWS credentials from any AWS connection (`ANY_MATCH`) in its execution JSON; Azure/GCP modes remain `NONE`. Edit the copied ECR registry and review the optional default selections before running.
 
-For supplied Spark driver host lines, locally bound IPv4 addresses and DNS names resolving exclusively to this node are retained. Stale/nonlocal values and the `__LOCAL_PRIVATE_IP__` marker are replaced with an unambiguous detected private IPv4 address. Ambiguous detection stops saving. Corrections affect DSS only; local JSON stays reusable. See the Spark README for interface selection and connectivity limits.
+The Spark command detects one private IPv4 address and uses it for Spark driver host properties and the `DKU_BACKEND_EXT_HOST` export in `<data_dir>/bin/env-site.sh`. It reads `data_dir` from `config.json`, makes a private backup before changing the existing file, and leaves DSS services running. If the file update fails after the API step, fix the file issue and rerun the command. See the [Spark examples](examples/spark/README.md) for prerequisites.
 
 ## Build Docker base images
 
@@ -215,7 +217,7 @@ python3 dss_configure.py --build-base-image exec-base-r
 
 Run as the DSS Linux account with Docker access. `source: build` invokes DSS `--mode build` using the stock distribution base from the container registry. `source: cdn` downloads and loads the matching prebuilt Dataiku archive, then invokes DSS `--mode use`. The source can be selected globally or overridden per definition. No-R examples explicitly use build mode; supported CDN archive variants already contain R.
 
-The helper discovers the installed DSS version/ID, validates flags and tags, prevents duplicate definition tags, checks Docker access, and verifies the final image. CDN downloads use HTTPS, atomic cache publication, archive version/architecture checks, and reusable private caching. It does not create API keys, stop/start DSS, or run Docker cleanup. DSS may authenticate to and push images to registries configured in its selected image builder, including in `--mode build`; the helper does not guarantee local-only builds. These are explicit builds; Docker can reuse cached layers. Failures may leave intermediate engine artifacts, and daemon work can continue after a client timeout.
+The helper discovers the installed DSS version/ID, validates flags and tags, prevents duplicate definition tags, checks Docker access, and verifies the final image. CDN downloads use HTTPS, atomic cache publication, archive version/architecture checks, and reusable private caching. Before rebuilding, it removes the exact local output tag and matching local ECR aliases by repository path and tag. Other definition targets and CDN inputs are preserved. The cleanup does not delete remote registry images. DSS may authenticate to and push images to registries configured in its selected image builder, including in `--mode build`; the helper does not guarantee local-only builds. These are explicit builds; Docker can reuse cached layers. Failures may leave intermediate engine artifacts, and daemon work can continue after a client timeout.
 
 Docker definitions also support optional `with_cuda`, `cuda_version`, and `with_xgboost_gpu_support` fields, plus an `additional_args` array for Python flags and supported build customizations. These options require the build source and are validated against installed DSS capabilities; they cannot override core behavior or introduce cleanup/push commands. See `examples/docker/example-exec-slim.json` for the extended format. Additional argument values are redacted in logs.
 
@@ -261,7 +263,7 @@ Copy one of the [SMTP, SES, Teams, or Slack examples](examples/messaging_channel
 python3 dss_configure.py --add-messaging-channel corporate-smtp --pass
 ```
 
-`--pass` prompts for the SMTP password, SES secret access key, or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Both flags use the local DSS encryption utility and atomically save the ciphertext into `channel_configuration.password` (SMTP), `channel_configuration.secretKey` (SES), or `channel_configuration.webhookUrl` (Teams/Slack) with `0600` permissions before creation, matching connections. The API receives that encrypted value; neither plaintext nor ciphertext is logged. Ciphertext is specific to its DSS instance. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
+`--pass` prompts for the SMTP password, SES secret access key, or full webhook URL; `--get-pass ENV_VARIABLE` reads an exported variable instead. Both flags use the local DSS encryption utility and atomically save the ciphertext into `channel_configuration.password` (SMTP), `channel_configuration.secretKey` (SES), or `channel_configuration.webhookUrl` (Teams/Slack) with `0600` permissions before creation. The API receives that encrypted value; neither plaintext nor ciphertext is logged. Ciphertext is specific to its DSS instance. Without a flag, JSON values are used as supplied. The command uses a temporary admin key, calls `create_messaging_channel`, and verifies saved noncredential settings. Existing IDs are refused. No modify/delete or test-message operation is performed; creation does not verify delivery. Channel permissions use the API default. Private definitions remain Git-ignored.
 
 ## Register an existing EKS cluster from JSON
 

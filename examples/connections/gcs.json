@@ -1,0 +1,12 @@
+{
+  "name": "example-gcs",
+  "type": "GCS",
+  "params": {
+    "authType": "KEYPAIR",
+    "projectId": "example-project",
+    "serviceAccountEmail": "example-dss@example-project.iam.gserviceaccount.com",
+    "chbucket": "example-dss-bucket",
+    "defaultManagedPath": "managed"
+  },
+  "description": "Example gcs connection"
+}

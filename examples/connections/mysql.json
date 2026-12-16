@@ -1,0 +1,13 @@
+{
+  "name": "example-mysql",
+  "type": "MySQL",
+  "params": {
+    "host": "mysql.example.com",
+    "port": 3306,
+    "db": "example_db",
+    "user": "example_user",
+    "useURL": false,
+    "properties": []
+  },
+  "description": "Example mysql connection"
+}

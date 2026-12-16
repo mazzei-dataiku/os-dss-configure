@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from dss_configure import cli as dss_configure
 from dss_configure.lib.config import Config, ConfigureError
-from dss_configure.tasks.runtime_configs import load_runtime_definitions, merge_runtime, configure_runtime
+from dss_configure.tasks.runtime_configs import load_runtime_definitions, merge_runtime, configure_runtime, configure_spark
 
 
 
@@ -141,9 +141,24 @@ class RuntimeConfigTests(unittest.TestCase):
         backup = Path(result['backup'])
         self.assertEqual(json.loads(backup.read_text()), {'cdeEnabled':False})
         self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(configure_runtime(client, self.config, 'containers', self.bundle, self.log)['status'], 'unchanged')
+        self.assertEqual(configure_runtime(client, self.config, 'containers', self.bundle, self.log)['status'], 'already_exists')
         self.assertEqual(client.saves, 1)
         self.assertEqual(len(list(backup.parent.glob('*.json'))), 1)
+
+    def test_existing_container_config_skips_entire_apply(self):
+        for section in (
+            {'buildConfigs': [{'name': 'admin-build'}]},
+            {'executionConfigs': [{'name': 'admin-execution'}]},
+            {'defaultExecutionConfig': 'admin-execution'},
+        ):
+            with self.subTest(section=section):
+                raw = {'containerSettings': {**section, 'cdeEnabled': True}}
+                client = FakeClient(raw)
+                result = configure_runtime(client, self.config, 'containers', self.bundle, self.log)
+                self.assertEqual(result['status'], 'already_exists')
+                self.assertEqual(client.raw, raw)
+                self.assertEqual(client.saves, 0)
+                self.assertEqual(list(Path(self.temp.name).rglob('*.json')), [])
 
     def test_concurrent_server_change_aborts_without_save(self):
         client = FakeClient({'containerSettings':{}})
@@ -230,6 +245,67 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertEqual(len(result['driver_hosts']), 2)
         self.assertEqual(client.raw['containerSettings'], {'keep':True})
         self.assertNotIn('10.2.3.4', repr(self.log.record.call_args_list))
+
+    def test_existing_spark_only_refreshes_present_driver_host_properties(self):
+        bundle = load_runtime_definitions('spark', ROOT / 'examples/spark')
+        existing = {
+            'sparkEnabled': False,
+            'buildConfigs': [{'name': 'admin-build'}],
+            'executionConfigs': [{'name': 'admin-spark', 'conf': [
+                {'key': 'spark.driver.host', 'value': '10.2.3.5'},
+                {'key': 'spark.executor.memory', 'value': '12g'},
+            ]}],
+        }
+        client = FakeClient({'sparkSettings': existing})
+        with patch('dss_configure.lib.driver_host.network_snapshot',
+                   return_value=({'10.2.3.4'}, '10.2.3.4')):
+            result = configure_runtime(client, self.config, 'spark', bundle, self.log)
+            self.assertEqual(result['status'], 'configured')
+            result = configure_runtime(client, self.config, 'spark', bundle, self.log)
+            self.assertEqual(result['status'], 'already_exists')
+        expected = deepcopy(existing)
+        expected['executionConfigs'][0]['conf'][0]['value'] = '10.2.3.4'
+        self.assertEqual(client.raw['sparkSettings'], expected)
+        self.assertEqual(client.saves, 1)
+
+    def test_spark_refreshes_env_site_and_dss_with_one_detected_ip(self):
+        bundle = load_runtime_definitions('spark', ROOT / 'examples/spark')
+        path = self.config.data_dir / 'bin' / 'env-site.sh'
+        path.parent.mkdir()
+        before = '# Site settings\nexport DKU_BACKEND_EXT_HOST=10.2.3.5 # Spark\nexport KEEP=site\n'
+        path.write_text(before)
+        path.chmod(0o750)
+        client = FakeClient()
+        with patch('dss_configure.tasks.runtime_configs.network_snapshot',
+                   return_value=({'10.2.3.4'}, '10.2.3.4')) as snapshot:
+            result = configure_spark(client, self.config, bundle, self.log)
+            snapshot.assert_called_once_with(self.config.command_timeout)
+            self.assertEqual(result['env_site'], 'updated')
+            result = configure_spark(client, self.config, bundle, self.log)
+            self.assertEqual(result['status'], 'already_exists')
+            self.assertEqual(result['env_site'], 'unchanged')
+        self.assertEqual(path.read_text(), before.replace('10.2.3.5', '10.2.3.4'))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o750)
+        backups = list(path.parent.glob('env-site.sh.dss-configure-backup-*'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(), before)
+        self.assertEqual(client.saves, 1)
+        props = {item['key']: item['value']
+                 for item in client.raw['sparkSettings']['executionConfigs'][0]['conf']}
+        self.assertEqual(props['spark.driver.host'], '10.2.3.4')
+
+    def test_spark_refuses_ambiguous_env_site_before_api_update(self):
+        path = self.config.data_dir / 'bin' / 'env-site.sh'
+        path.parent.mkdir()
+        before = 'export DKU_BACKEND_EXT_HOST=10.2.3.5\nexport DKU_BACKEND_EXT_HOST=10.2.3.6\n'
+        path.write_text(before)
+        client = FakeClient()
+        with patch('dss_configure.tasks.runtime_configs.network_snapshot',
+                   return_value=({'10.2.3.4'}, '10.2.3.4')):
+            with self.assertRaisesRegex(ConfigureError, 'at most one simple'):
+                configure_spark(client, self.config, {}, self.log)
+        self.assertEqual(path.read_text(), before)
+        self.assertEqual(client.reads, 0)
 
     def test_cli_key_cleanup_success_and_failed_validation(self):
         for fail in (False, True):

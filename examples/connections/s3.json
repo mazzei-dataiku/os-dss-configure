@@ -1,0 +1,13 @@
+{
+  "name": "example-s3",
+  "type": "EC2",
+  "params": {
+    "credentialsMode": "STS_ASSUME_ROLE",
+    "stsRoleToAssume": "arn:aws:iam::000000000000:role/example-dss-s3-role",
+    "regionOrEndpoint": "us-east-1",
+    "chbucket": "example-dss-bucket",
+    "chroot": "example-prefix",
+    "defaultManagedPath": "managed"
+  },
+  "description": "Example s3 connection"
+}

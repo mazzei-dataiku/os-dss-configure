@@ -1,0 +1,20 @@
+{
+  "name": "example-snowflake",
+  "type": "Snowflake",
+  "params": {
+    "namingRule": {
+      "tableNameDatasetNamePrefix": "${projectKey}_"
+    },
+    "driverMode": "MANAGED",
+    "properties": [],
+    "dkuProperties": [],
+    "authType": "PASSWORD",
+    "host": "example-account.snowflakecomputing.com",
+    "db": "EXAMPLE_DB",
+    "warehouse": "EXAMPLE_WH",
+    "role": "EXAMPLE_ROLE",
+    "defaultSchema": "PUBLIC",
+    "user": "EXAMPLE_USER"
+  },
+  "description": "Example snowflake connection"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "example-azure-blob",
+  "type": "Azure",
+  "params": {
+    "authType": "SHARED_KEY",
+    "storageAccount": "examplestorageaccount",
+    "defaultManagedContainer": "example-container",
+    "defaultManagedPath": "managed",
+    "useSSL": true
+  },
+  "description": "Example azure-blob connection"
+}

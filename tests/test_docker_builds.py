@@ -42,12 +42,21 @@ class Runner:
         self.image_architecture = 'amd64'
         self.fail_build = False
         self.bad_image_id = False
+        self.local_tags = []
+        self.fail_removal = False
     def run(self, args, timeout, stage):
         self.calls.append((args, timeout, stage))
         if args[-1] == '--help':
             return self.help
         if args[:2] == ['docker', 'version']:
             return json.dumps({'Platform': {'Name': self.platform_name}, 'Os': 'linux', 'Arch': self.architecture})
+        if args[:3] == ['docker', 'image', 'ls']:
+            return '\n'.join(json.dumps({'Repository': repo, 'Tag': tag})
+                             for repo, tag in (ref.rsplit(':', 1) for ref in self.local_tags))
+        if args[:3] == ['docker', 'image', 'rm']:
+            if self.fail_removal:
+                raise ConfigureError('simulated removal failure')
+            self.local_tags.remove(args[-1])
         if args[:3] == ['docker', 'image', 'inspect']:
             return json.dumps({'Id': 'invalid' if self.bad_image_id else IMAGE_ID, 'Os': 'linux',
                                'Architecture': self.image_architecture, 'RepoTags': [args[-1]]})
@@ -98,6 +107,36 @@ class DockerBuildTests(unittest.TestCase):
         self.assertFalse(self.fetch_calls)
         self.assertFalse(any(args[:2] == ['docker', 'load'] for args, _, _ in self.runner.calls))
         self.assertFalse(any(any(word in args for word in ('prune', 'rm', 'rmi', 'push')) for args, _, _ in self.runner.calls))
+
+    def test_rebuild_removes_exact_tag_and_matching_ecr_alias_only(self):
+        target = 'customer-exec-python:dss-15.3.0-TEST_ID'
+        registry = '000000000000.dkr.ecr.us-west-2.amazonaws.com/'
+        alias = registry + target
+        protected = '111111111111.dkr.ecr.us-east-1.amazonaws.com/' + target
+        (self.definitions / 'published.json').write_text(json.dumps({**self.body, 'tag': protected}))
+        unrelated = [
+            registry + 'other/' + target,
+            registry + 'customer-exec-python-slim:dss-15.3.0-TEST_ID',
+            registry + 'customer-exec-python:dss-15.3.0-beta3-TEST_ID',
+            'other-registry.example.com/' + target,
+            protected,
+        ]
+        self.runner.local_tags = [target, alias, *unrelated]
+        result = self.build()
+        self.assertEqual(result['removed_local_tags'], [alias, target])
+        self.assertEqual(self.runner.local_tags, unrelated)
+        stages = [stage for _, _, stage in self.runner.calls]
+        self.assertLess(max(i for i, stage in enumerate(stages) if stage == 'Docker output tag removal'),
+                        stages.index('DSS base image build'))
+        commands = [args for args, _, stage in self.runner.calls if stage == 'Docker output tag removal']
+        self.assertEqual(commands, [['docker', 'image', 'rm', '--no-prune', '--', ref] for ref in [alias, target]])
+
+    def test_removal_failure_aborts_build(self):
+        self.runner.local_tags = ['customer-exec-python:dss-15.3.0-TEST_ID']
+        self.runner.fail_removal = True
+        with self.assertRaisesRegex(ConfigureError, 'simulated removal failure'):
+            self.build()
+        self.assertFalse(any(stage == 'DSS base image build' for _, _, stage in self.runner.calls))
 
     def test_r_variant_has_its_own_tag_and_flag(self):
         result = self.build({**self.body, 'with_r': True, 'tag': 'customer-exec-r:dss-${dss_version}-${install_id}'})
