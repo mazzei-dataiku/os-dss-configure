@@ -17,7 +17,7 @@ from dss_configure.tasks.cgroups import configure_cgroups, definition_path as cg
 from dss_configure.lib.runlog import RunLog, error_summary
 from dss_configure.tasks.docker import build_base_image, load_image
 from dss_configure.tasks.plugins import install_plugins, load_install_list
-from dss_configure.tasks.clusters import register_and_attach, load_cluster, attach_cluster
+from dss_configure.tasks.clusters import register_and_attach, load_cluster, attach_cluster, cluster_path, cluster_id_from_definition
 from dss_configure.tasks.connections import add_connection, load_connection, connection_path
 from dss_configure.tasks.messaging_channels import add_channel, load_channel, prompt_channel_credential, CREDENTIAL_FIELDS
 from dss_configure.lib.definitions import definition_file
@@ -27,31 +27,48 @@ from dss_configure.lib.passwords import prompt_encrypt_save, environment_passwor
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description="Prepare local definitions or administer local DSS using a temporary admin key.")
+    parser = argparse.ArgumentParser(
+        prog="dss_configure.py",
+        description="Prepare local definitions or administer local DSS using a temporary admin key.",
+        usage="%(prog)s ACTION [credential helper]",
+        epilog="Choose one action. Credential helpers only work with connection or channel creation.")
+    parser._optionals.title = "Setup & Test"
+    setup_group = parser._optionals
+    os_group = parser.add_argument_group("OS Actions")
+    dss_group = parser.add_argument_group("DSS Actions")
     actions = parser.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--setup", action="store_true", help="Interactively create/update local config.json; no DSS connection required.")
-    actions.add_argument("--setup-mus-os", action="store_true", help="Prepare MUS as root on Linux with DSS stopped; no API calls.")
-    actions.add_argument("--setup-cgroups-os", action="store_true", help="Prepare cgroups as root on Linux with DSS stopped; no API calls.")
-    actions.add_argument("--enable", choices=FEATURES, metavar="FEATURE", help="Prepare missing local JSON examples and print edit/run hints; no DSS/API/config prerequisite. Choices: " + ", ".join(FEATURES))
-    actions.add_argument("--test", action="store_true",
-                        help="Connect to DSS and print instance information as JSON.")
-    actions.add_argument("--add-connection", metavar="DEFINITION",
-                         help="Create from definitions/connections/DEFINITION.json; see examples/connections/README.md.")
-    actions.add_argument("--add-messaging-channel", metavar="DEFINITION",
-                         help="Create a messaging channel from definitions/messaging_channels/DEFINITION.json; see examples/messaging_channels/README.md.")
-    actions.add_argument("--add-cluster", metavar="DEFINITION",
-                         help="Register from definitions/clusters/DEFINITION.json, then try attachment once; attach failures warn.")
-    actions.add_argument("--attach-cluster", metavar="CLUSTER_ID",
-                         help="Try Start/Attach once on a registered existing-EKS definition, using its current DSS settings.")
-    actions.add_argument("--build-base-image", metavar="DEFINITION",
-                         help="Build a named definition from definitions/docker/ using registry-build or CDN-use mode; no cleanup.")
-    actions.add_argument("--install-plugins", action="store_true",
-                         help="Ensure plugins from definitions/plugins/install_list.json and their required code environments are installed.")
-    actions.add_argument("--configure-containers", action="store_true", help="Merge local definitions/containers/ build, execution, and shared settings through the DSS API.")
-    actions.add_argument("--configure-spark", action="store_true", help="Merge local definitions/spark/ settings, reconciling supplied Spark driver hosts with this node.")
-    actions.add_argument("--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
-    actions.add_argument("--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
-    passwords = parser.add_mutually_exclusive_group()
+
+    def add_action(group, *arguments, **keywords):
+        action = actions.add_argument(*arguments, **keywords)
+        if action in parser._optionals._group_actions:
+            parser._optionals._group_actions.remove(action)
+        group._group_actions.append(action)
+        return action
+
+    add_action(setup_group, "--setup", action="store_true", help="Interactively create/update local config.json; no DSS connection required.")
+    add_action(setup_group, "--test", action="store_true",
+               help="Connect to DSS and print instance information as JSON.")
+    add_action(os_group, "--setup-mus-os", action="store_true", help="Prepare MUS as root on Linux with DSS stopped; no API calls.")
+    add_action(os_group, "--setup-cgroups-os", action="store_true", help="Prepare cgroups as root on Linux with DSS stopped; no API calls.")
+    add_action(dss_group, "--enable", choices=FEATURES, metavar="FEATURE", help="Prepare missing local JSON examples and print edit/run hints; no DSS/API/config prerequisite. Choices: " + ", ".join(FEATURES))
+    add_action(dss_group, "--add-connection", metavar="DEFINITION",
+               help="Create from definitions/connections/DEFINITION.json; see examples/connections/README.md.")
+    add_action(dss_group, "--add-messaging-channel", metavar="DEFINITION",
+               help="Create a messaging channel from definitions/messaging_channels/DEFINITION.json; see examples/messaging_channels/README.md.")
+    add_action(dss_group, "--add-cluster", metavar="DEFINITION",
+               help="Register from definitions/clusters/DEFINITION.json, then try attachment once; attach failures warn.")
+    add_action(dss_group, "--attach-cluster", metavar="DEFINITION",
+               help="Retry Start/Attach for a registered cluster selected from definitions/clusters/DEFINITION.json; direct DSS IDs are also accepted.")
+    add_action(dss_group, "--build-base-image", metavar="DEFINITION",
+               help="Build a named definition from definitions/docker/ using registry-build or CDN-use mode; no cleanup.")
+    add_action(dss_group, "--install-plugins", action="store_true",
+               help="Ensure plugins from definitions/plugins/install_list.json and their required code environments are installed.")
+    add_action(dss_group, "--configure-containers", action="store_true", help="Merge local definitions/containers/ build, execution, and shared settings through the DSS API.")
+    add_action(dss_group, "--configure-spark", action="store_true", help="Merge local definitions/spark/ settings, reconciling supplied Spark driver hosts with this node.")
+    add_action(dss_group, "--configure-mus", action="store_true", help="Enable MUS after root setup; mus.user_mapping selects preserving rules or a global prefix mapping.")
+    add_action(dss_group, "--configure-cgroups", action="store_true", help="Configure cgroups v2 from JSON after root boot setup; memory budget comes from config.json.")
+    credential_group = parser.add_argument_group("Credential helpers")
+    passwords = credential_group.add_mutually_exclusive_group()
     passwords.add_argument("--pass", dest="prompt_password", action="store_true",
                         help="Prompt, encrypt with local DSS, and save the password, SES secret key, or webhook URL into the selected JSON before creation.")
     passwords.add_argument("--get-pass", dest="password_env", metavar="ENV_VARIABLE",
@@ -78,6 +95,12 @@ def run(args, log):
             stage = 'cluster definition loading'
             log.record('step', stage=stage, definition=args.add_cluster)
             definition = load_cluster(args.add_cluster, project_root() / 'definitions/clusters')
+        elif args.attach_cluster:
+            path = cluster_path(args.attach_cluster, project_root() / 'definitions/clusters')
+            if path.exists() or path.is_symlink():
+                stage = 'cluster definition loading'
+                log.record('step', stage=stage, definition=args.attach_cluster)
+                definition = load_cluster(args.attach_cluster, project_root() / 'definitions/clusters')
         elif args.build_base_image:
             stage = 'Docker definition loading'
             log.record('step', stage=stage, definition=args.build_base_image)
@@ -145,7 +168,8 @@ def run(args, log):
                 elif args.install_plugins:
                     result = install_plugins(client, config, definition, log)
                 elif args.attach_cluster:
-                    result = attach_cluster(client, args.attach_cluster, log, timeout=config.command_timeout)
+                    cluster_id = cluster_id_from_definition(client, definition) if definition is not None else args.attach_cluster
+                    result = attach_cluster(client, cluster_id, log, timeout=config.command_timeout)
                 else:
                     def prepare_password():
                         nonlocal stage

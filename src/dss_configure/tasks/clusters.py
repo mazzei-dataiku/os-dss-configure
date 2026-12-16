@@ -67,6 +67,21 @@ def add_cluster(client, body):
             'start_attach_performed': False}
 
 
+def cluster_id_from_definition(client, body):
+    existing = client.list_clusters()
+    if not isinstance(existing, list) or any(not isinstance(item, dict) or not (item.get('id') or item.get('name')) for item in existing):
+        raise ConfigureError('DSS returned an unexpected cluster list; no attachment attempted.')
+    matches = [item for item in existing if body['name'] in (item.get('name'), item.get('id'))]
+    if not matches:
+        raise ConfigureError('No registered DSS cluster matches the selected definition name; no attachment attempted.')
+    if len(matches) > 1:
+        raise ConfigureError('More than one registered DSS cluster matches the selected definition name; use the exact DSS cluster ID.')
+    cluster_id = matches[0].get('id') or matches[0].get('name')
+    if not isinstance(cluster_id, str) or not cluster_id:
+        raise ConfigureError('The matching DSS cluster has no usable ID; no attachment attempted.')
+    return cluster_id
+
+
 def attach_cluster(client, cluster_id, log, timeout=60):
     """Try one Start/Attach on a registered existing-EKS definition only."""
     import re
@@ -77,7 +92,7 @@ def attach_cluster(client, cluster_id, log, timeout=60):
         raise ConfigureError('Use the exact registered DSS cluster_id, not a filename, path, or AWS ARN.')
     stage = 'preflight'
     attempted = False
-    next_step = 'Review Administration > Clusters in DSS and check the operation state before retrying. If needed, correct the registered cluster settings there, then explicitly retry --attach-cluster with the same DSS ID. Current GUI settings will be used; local JSON is not reapplied.'
+    next_step = 'Review Administration > Clusters in DSS and check the operation state before retrying. If needed, correct the registered cluster settings there, then explicitly retry --attach-cluster with the same definition name or DSS ID. Current GUI settings will be used; local JSON is not reapplied.'
     def warning(status, code, reason, **extra):
         details = {'code': code, 'reason': reason, **extra}
         log.record('cluster_attach_warning', cluster_id=cluster_id, stage=stage,
@@ -144,7 +159,7 @@ def register_and_attach(client, body, log, timeout=60):
                       'cluster_id': result['cluster_id'],
                       'start_attach_performed': False if isinstance(error, ConfigureError) else None,
                       'warning': diagnostic,
-                      'next': 'Registration succeeded. Inspect Administration > Clusters and the operation state. Correct settings in the GUI if needed, then retry --attach-cluster with the registered DSS ID.'}
+                      'next': 'Registration succeeded. Inspect Administration > Clusters and the operation state. Correct settings in the GUI if needed, then retry --attach-cluster with the same definition name or registered DSS ID.'}
         log.record('cluster_attach_warning', stage='attachment after registration', **attachment)
     result['start_attach_performed'] = attachment['start_attach_performed']
     result['attachment'] = attachment

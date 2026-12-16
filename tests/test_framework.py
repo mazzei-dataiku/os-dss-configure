@@ -38,6 +38,20 @@ class HelpTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 0)
                 log.assert_not_called()
 
+    def test_help_uses_concise_usage_and_named_sections(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as error:
+            dss_configure.main(['--help'])
+        text = output.getvalue()
+        self.assertEqual(error.exception.code, 0)
+        self.assertIn('usage: dss_configure.py ACTION [credential helper]', text)
+        self.assertIn('Setup & Test:', text)
+        self.assertIn('OS Actions:', text)
+        self.assertIn('DSS Actions:', text)
+        self.assertIn('Credential helpers:', text)
+        self.assertIn('Choose one action.', text)
+        self.assertNotIn('(--setup | --setup-mus-os', text)
+
     def test_invalid_arguments_do_not_create_logs(self):
         with patch('dss_configure.cli.RunLog') as log:
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:

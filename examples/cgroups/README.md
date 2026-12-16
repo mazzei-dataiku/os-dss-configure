@@ -1,28 +1,60 @@
-# Cgroup definitions
+# Cgroup Definitions
 
-To prepare missing local definitions and display edit/run instructions automatically:
+Use this guide to configure DSS cgroups v2 settings after host cgroup setup is complete.
+
+## Prepare Files
+
+For normal setup, choose the cgroup hierarchy and memory budget in `config.json`; no local cgroup JSON file is required. `--configure-cgroups` uses `examples/cgroups/example-cgroups-v2.json` as the default placement template.
+
+Create a local override only when you need custom process placements or additional limits:
 
 ```bash
 python3 dss_configure.py --enable cgroups
 ```
 
-Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
-
-Example/default: `examples/cgroups/example-cgroups-v2.json`. Optional local override: `definitions/cgroups/cgroups-v2.json` (Git-ignored).
-
-For the normal setup, choose your hierarchy and memory budget in `config.json`; no JSON copy is required. `--configure-cgroups` uses the example as its default placement template.
-
-If you need custom process placements or additional limits, copy the example once:
+Manual equivalent:
 
 ```bash
 mkdir -p definitions/cgroups
-cp examples/cgroups/example-cgroups-v2.json definitions/cgroups/cgroups-v2.json
-# Edit the local template, retaining the placeholders where appropriate.
+cp -n examples/cgroups/example-cgroups-v2.json definitions/cgroups/cgroups-v2.json
+```
+
+## Edit
+
+If you created a local override, edit it before applying settings:
+
+```bash
+vi definitions/cgroups/cgroups-v2.json
+```
+
+Review these placeholders and settings:
+
+| Value | Purpose |
+|---|---|
+| `__CGROUP_ROOT__` | Replaced from `config.json` cgroup root. |
+| `__CGROUP_NAME__` | Replaced from `config.json` cgroup name. |
+| `__MEMORY_LIMIT__` | Replaced from `config.json` memory budget. |
+| `${user}` | DSS expression preserved for per-user placements. |
+
+## Apply
+
+Run the OS helper as root while DSS is stopped, then start DSS and apply API settings as the DSS Linux account:
+
+```bash
+python3 dss_configure.py --setup-cgroups-os
 python3 dss_configure.py --configure-cgroups
 ```
 
-The local override has a fixed filename: `cgroups-v2.json`. When it exists it is used in preference to the older `definitions/cgroups/local/cgroups-v2.json` and the example; an invalid local file causes an error rather than silently falling back. The older `local/` override remains supported and is left untouched. The example is used only when neither override exists.
+## Behavior
 
-`__CGROUP_ROOT__`, `__CGROUP_NAME__`, and `__MEMORY_LIMIT__` are substituted from `config.json`. DSS `${user}` expressions remain intact. Templates support cgroups v2 only. Existing conflicting placements cause an abort; custom overrides do not authorize automatic migration of existing placements.
+- Cgroups v2 is the supported target.
+- MUS must be enabled before cgroups configuration.
+- `definitions/cgroups/cgroups-v2.json` overrides the tracked example when present.
+- The older `definitions/cgroups/local/cgroups-v2.json` path remains supported when the preferred override is absent.
+- Existing conflicting placements cause an abort; custom overrides do not authorize automatic migration.
 
-Run the OS cgroups helper as root while DSS is stopped before applying API settings. Then start DSS and run `--configure-cgroups` as the DSS account. MUS must be enabled and the memory budget configured. These API and OS prerequisites have not changed. See the [main README](../../README.md) for standalone/Fleet Manager setup and startup persistence.
+## Related Files
+
+- Template: `examples/cgroups/example-cgroups-v2.json`
+- Local definitions: `definitions/cgroups/`
+- Host setup details: `../../docs/DETAILED_GUIDE.md`

@@ -1,35 +1,50 @@
-# Install plugins from a list
+# Plugin Installation List
 
-To prepare missing local definitions and display edit/run instructions automatically:
+Use this guide to ensure a list of DSS plugins, and their required code environments, are installed.
+
+## Prepare Files
 
 ```bash
 python3 dss_configure.py --enable plugins
 ```
 
-Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
+This copies the missing install-list template into `definitions/plugins/` and preserves existing local files.
 
-Example: `examples/plugins/example-install-list.json`. Your list: `definitions/plugins/install_list.json` (Git-ignored).
-
-From the toolkit root, as the DSS Linux account, with DSS running:
+Manual equivalent:
 
 ```bash
 mkdir -p definitions/plugins
 cp -n examples/plugins/example-install-list.json definitions/plugins/install_list.json
-# Edit definitions/plugins/install_list.json, then run:
+```
+
+## Edit
+
+Edit the local plugin list:
+
+```bash
+vi definitions/plugins/install_list.json
+```
+
+The file is a JSON array of plugin IDs. Use DSS plugin IDs, not display names.
+
+## Apply
+
+Install missing plugins as the DSS Linux account:
+
+```bash
 python3 dss_configure.py --install-plugins
 ```
 
-Use plugin IDs in one JSON array:
+## Behavior
 
-```json
-[
-  "agent-hub",
-  "eks-clusters"
-]
-```
+- Already installed plugins are skipped.
+- Missing plugins are installed through the DSS API.
+- Plugin code environments are created when the plugin metadata requires them.
+- If any plugin or code environment fails, the command exits nonzero and logs per-plugin diagnostics.
+- Local definition files are Git-ignored and should not be committed.
 
-The command installs missing plugins from the store and creates/assigns a managed code environment when required and not already assigned. The plugin chooses its default interpreter; its Conda setting is respected. Existing plugins are not upgraded, and existing code-environment assignments are not rebuilt or replaced. Presets, credentials, permissions, and other plugin configuration remain unchanged. Linking a newly created environment is the only necessary settings change, and is backed up before saving.
+## Related Files
 
-Duplicates are processed once; an empty list is a no-op. Errors on one item do not roll back successful items or prevent independent later items from being checked. The final result lists per-plugin statuses and returns nonzero if any item fails. Review the run log and Plugins GUI; uncertain failures can leave a plugin installed or an environment created but unassigned. Do not blindly rerun an uncertain operation without inspecting DSS first.
-
-Builds can take several minutes. Required interpreters/Conda and network access to the plugin store/package repositories must already be available. No automatic system dependency installation, plugin upgrade/uninstall, preset setup, or environment repair is performed. Existing configured environments are preserved without a health check. See the [main README](../../README.md) for failure handling, backups, task logging, and API-key cleanup.
+- Template: `examples/plugins/example-install-list.json`
+- Local definitions: `definitions/plugins/`
+- Detailed reference: `../../docs/DETAILED_GUIDE.md`

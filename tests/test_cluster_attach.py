@@ -14,12 +14,12 @@ from dss_configure.lib.client import bounded_requests
 from dss_configure.lib.cluster_diagnostics import diagnose
 from dss_configure.lib.config import Config, ConfigureError
 from dss_configure.lib.runlog import RunLog
-from dss_configure.tasks.clusters import attach_cluster, EKS_ATTACH_TYPE
+from dss_configure.tasks.clusters import attach_cluster, cluster_id_from_definition, EKS_ATTACH_TYPE
 
 
 class AttachTests(unittest.TestCase):
     def setUp(self):
-        self.client = MagicMock(spec=['_session', 'get_cluster', 'create_cluster'])
+        self.client = MagicMock(spec=['_session', 'get_cluster', 'create_cluster', 'list_clusters'])
         self.client._session = SimpleNamespace(request=MagicMock())
         self.request = self.client._session.request
         self.cluster = MagicMock(spec=['get_settings', 'get_status', 'start', 'stop', 'delete'])
@@ -176,6 +176,30 @@ class AttachTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())['warning']['code'], 'aws_credentials_missing')
         self.assertIn('WARNING:', stderr.getvalue())
         self.assertNotIn('private error body', output.getvalue() + stderr.getvalue() + repr(self.log.record.call_args_list))
+
+    def test_cli_attach_definition_resolves_registered_cluster_id(self):
+        args = dss_configure.build_parser().parse_args(['--attach-cluster', 'my-eks'])
+        body = {'name': 'Demo EKS', 'type': EKS_ATTACH_TYPE, 'architecture': 'KUBERNETES', 'params': {'config': {'clusterId': 'aws-eks'}}}
+        self.client.list_clusters.return_value = [{'id': 'registered-id', 'name': 'Demo EKS'}]
+        @contextmanager
+        def fake_client(*unused):
+            yield self.client
+        output = io.StringIO()
+        with patch('dss_configure.cli.load_config', return_value=Config(Path('/unused'))), patch('dss_configure.cli.cluster_path') as path, patch('dss_configure.cli.load_cluster', return_value=body) as load, patch('dss_configure.cli.bootstrap', return_value={}), patch('dss_configure.cli.api_client', fake_client), patch('dss_configure.lib.auth.run_dsscli', side_effect=['[{"id":"temporary-id","key":"fake-key"}]', '']), redirect_stdout(output), redirect_stderr(io.StringIO()):
+            path.return_value.exists.return_value = True
+            path.return_value.is_symlink.return_value = False
+            self.assertEqual(dss_configure.run(args, self.log), 0)
+        load.assert_called_once()
+        self.client.get_cluster.assert_called_once_with('registered-id')
+        self.assertEqual(json.loads(output.getvalue())['cluster_id'], 'registered-id')
+
+    def test_definition_lookup_requires_one_registered_match(self):
+        body = {'name': 'Demo EKS'}
+        for clusters in ([], [{'id': 'one', 'name': 'Demo EKS'}, {'id': 'two', 'name': 'Demo EKS'}], [{'name': ''}]):
+            with self.subTest(clusters=clusters):
+                self.client.list_clusters.return_value = clusters
+                with self.assertRaises(ConfigureError):
+                    cluster_id_from_definition(self.client, body)
 
     def test_attach_action_is_explicit_and_password_flags_are_refused(self):
         for argv in (['--attach-cluster', 'id', '--add-cluster', 'demo'], ['--attach-cluster', 'id', '--pass']):

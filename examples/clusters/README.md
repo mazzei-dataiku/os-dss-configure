@@ -1,47 +1,65 @@
-# Cluster definitions
+# Cluster Definitions
 
-To prepare missing local definitions and display edit/run instructions automatically:
+Use this guide to register an existing Amazon EKS cluster in DSS and attempt one Start/Attach operation.
+
+## Prepare Files
 
 ```bash
 python3 dss_configure.py --enable clusters
 ```
 
-Existing files are preserved. This only prepares templates; it does not apply DSS settings. The manual copy steps below remain available.
+This copies the missing template into `definitions/clusters/` and preserves existing local files.
 
-Examples: `examples/clusters/`. Your files: `definitions/clusters/` (Git-ignored).
-
-From the toolkit root, as the DSS Linux account:
+Manual equivalent:
 
 ```bash
 mkdir -p definitions/clusters
-cp examples/clusters/example-eks.json definitions/clusters/my-eks.json
-# Edit definitions/clusters/my-eks.json for your existing cluster.
+cp -n examples/clusters/example-eks.json definitions/clusters/my-eks.json
+```
+
+## Edit
+
+Edit the local cluster definition before applying it:
+
+```bash
+vi definitions/clusters/my-eks.json
+```
+
+Review these values:
+
+| Field | Purpose |
+|---|---|
+| `name` | DSS cluster display name to create. |
+| `type` | DSS cluster type. The example targets existing EKS clusters. |
+| `architecture` | DSS cluster architecture. |
+| `params.config.clusterId` | Existing AWS EKS cluster name. |
+| `params.config.region` | AWS region for the EKS cluster. |
+
+## Apply
+
+Register the cluster and attempt attachment as the DSS Linux account:
+
+```bash
 python3 dss_configure.py --add-cluster my-eks
 ```
 
-Replace `my-eks` with a filename for your cluster. Names containing spaces are not supported; use letters, numbers, hyphens, underscores, or periods.
-
-Edit these JSON values:
-
-| Field | Meaning |
-|---|---|
-| `name` | New DSS display name; must not already exist in DSS. |
-| `params.config.clusterId` | Name of the existing AWS EKS cluster. |
-| `params.config.connectionInfo.inlinedConfig.region` | AWS region containing that cluster. |
-
-Keep `type` as `pycluster_eks-clusters_attach-eks-cluster` and `architecture` as `KUBERNETES`. DSS must be running and the EKS plugin installed. This command registers a DSS attachment definition and then tries Start/Attach once. It does not create a new AWS cluster. If attachment fails or remains uncertain, registration stays successful and a diagnostic warning is logged/printed; correct the definition in the GUI if needed. Existing definitions are refused without modification, deletion, or an automatic attach attempt.
-
-The filename selects your JSON; it is separate from the DSS display name and AWS cluster name. A `.json` suffix on the command's selector is optional. Local files survive pulls. Edit your local copy rather than the tracked example. Existing files under the old `definitions/clusters/local/` folder are preserved and still work with `--add-cluster local/<name>`; a bare name also finds them when no direct definition exists. No automatic migration is performed.
-
-Do not paste a full running cluster export here. Generated state, certificates, kubeconfig paths, access controls, and runtime metadata are not supported create fields. Keep credentials out of tracked examples. See the [main README](../../README.md) for validation and failure handling.
-
-## Retry after GUI corrections
-
-No second command is needed for a newly registered definition: `--add-cluster` already tries attachment. For an existing definition or a later retry, use the returned **DSS cluster_id**, not this definition's filename:
+Retry attachment later with the same local definition name:
 
 ```bash
-# Replace with the cluster_id returned during registration.
-python3 dss_configure.py --attach-cluster dss-configure-demo-eks
+python3 dss_configure.py --attach-cluster my-eks
 ```
 
-This uses the current GUI settings, checks the attachment type/state, and makes at most one Start/Attach request. The same guarded attempt runs automatically after successful registration. RUNNING clusters are skipped; transitioning clusters are left alone. Failures/in-progress or uncertain results warn in the run log. For `--add-cluster`, registration remains successful (exit zero) despite attachment warnings. A standalone `--attach-cluster` warning returns nonzero. Registration errors and key-cleanup failures still return nonzero. The command does not delete or rewrite the definition, retry, stop/detach, or submit workloads. Correct the existing definition in Administration > Clusters and inspect its operation state before explicitly retrying the same ID. Known failure patterns produce diagnostic hints without logging arbitrary provider bodies or credentials. See the [main README](../../README.md) for request timeouts and outcome handling.
+## Behavior
+
+- `--add-cluster` creates the DSS cluster object, then tries one Start/Attach operation.
+- Attachment failures are reported as warnings so GUI corrections can be made afterward.
+- `--attach-cluster` retries Start/Attach for an existing DSS cluster selected by local definition name.
+- Direct DSS cluster IDs remain accepted for compatibility.
+- The command does not provision AWS infrastructure or install the EKS plugin.
+- Names containing spaces are not supported; use letters, numbers, hyphens, underscores, or periods.
+
+## Related Files
+
+- Template: `examples/clusters/example-eks.json`
+- Local definitions: `definitions/clusters/`
+- Detailed reference: `../../docs/DETAILED_GUIDE.md`
