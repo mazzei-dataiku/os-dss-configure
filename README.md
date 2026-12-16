@@ -31,6 +31,7 @@ python3 dss_configure.py --test
 `--test` bootstraps into the configured DSS Python, creates a temporary admin key, calls `client.get_instance_info().raw`, closes the API session, deletes the key, and prints the instance information as JSON.
 
 For a complete operational reference, see [`docs/DETAILED_GUIDE.md`](docs/DETAILED_GUIDE.md).
+For deployment automation patterns, see [`docs/AUTOMATION.md`](docs/AUTOMATION.md).
 
 ## Common commands
 

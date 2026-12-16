@@ -1,6 +1,7 @@
 # DSS Configure Detailed Guide
 
 This file preserves the longer operator reference that previously lived in the root README. Start with [`../README.md`](../README.md) for the short overview and links to feature-specific example guides.
+For reusable baseline and secret-injection workflows, see [`AUTOMATION.md`](AUTOMATION.md).
 
 A small Python CLI for local DSS administration. Runs as the Linux owner of the DSS data directory, uses DSS-provided Python/libraries, and creates one temporary admin API key for each API invocation. No key is cached or written to configuration files.
 
